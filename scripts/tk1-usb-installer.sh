@@ -3,11 +3,13 @@
 [ "${1:-}" != prereqs ] || exit 0
 set -u
 variant=
+source_type=usb
 checksum=
 sectors=
 for arg in $(cat /proc/cmdline); do
   case "$arg" in
     tk1_usb=*) variant=${arg#*=} ;;
+    tk1_sd=*) variant=${arg#*=}; source_type=sd ;;
     tk1_sha=*) checksum=${arg#*=} ;;
     tk1_sectors=*) sectors=${arg#*=} ;;
   esac
@@ -18,7 +20,7 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 set -o pipefail
 
 fail() {
-  echo "USB installer stopped: $*" >&2
+  echo "Offline installer stopped: $*" >&2
   echo "Rescue shell. Use reboot -f to restart." >&2
   exec /bin/busybox sh
 }
@@ -47,6 +49,16 @@ find_usb() {
   done
 }
 
+find_recovery() {
+  for node in /sys/block/mmcblk[0-9]*; do
+    [ "$(cat "$node/device/type" 2>/dev/null)" = SD ] || continue
+    dev=/dev/${node##*/}p2
+    [ -b "$dev" ] || continue
+    [ "$(blkid -p -s LABEL -o value "$dev" 2>/dev/null)" = TK1RECOVERY ] || continue
+    echo "$dev"
+  done
+}
+
 check_target() {
   [ "$(find_sata)" = "$disk" ] && [ -b "$disk" ] &&
     [ "$(busybox readlink -f "$sys/device")" = "$identity" ] ||
@@ -65,29 +77,58 @@ case "$sectors" in ''|*[!0-9]*) fail "invalid image size" ;; esac
 for module in ahci_tegra tegra_ahci sd_mod usb_storage uas usbhid vfat nls_cp437 nls_iso8859_1; do
   modprobe "$module" 2>/dev/null || true
 done
-echo "Waiting for SATA SSD and FAT32 USB labelled TK1INSTALL..."
+echo "Waiting for SATA SSD and $source_type installation media..."
 for attempt in $(busybox seq 1 30); do
   disk=$(find_sata)
-  usb=$(find_usb)
-  [ -n "$disk" ] && [ -n "$usb" ] && break
+  if [ "$source_type" = sd ]; then
+    source_dev=$(find_recovery)
+  else
+    source_dev=$(find_usb)
+  fi
+  [ -n "$disk" ] && [ -n "$source_dev" ] && break
   sleep 1
 done
 [ -n "$disk" ] && [ -b "$disk" ] || fail "expected exactly one SATA disk"
-[ -n "$usb" ] && [ -b "$usb" ] || fail "expected exactly one TK1INSTALL USB partition"
+[ -n "$source_dev" ] && [ -b "$source_dev" ] || fail "expected one TK1RECOVERY SD or TK1INSTALL USB partition for the selected mode"
 sys=/sys/block/${disk##*/}
 identity=$(busybox readlink -f "$sys/device") || fail "missing SATA path"
 part=${disk}1
-busybox mkdir -p /media/usb /media/ssd || fail "cannot create mount points"
-busybox mount -t vfat -o ro,nosuid,nodev,noexec,codepage=437,iocharset=iso8859-1 \
-  "$usb" /media/usb || fail "cannot mount FAT32 USB"
-image=/media/usb/jetson-tk1-${variant}-debian12-rootfs.ext4.xz
+busybox mkdir -p /media/source /media/ssd || fail "cannot create mount points"
+if [ "$source_type" = sd ]; then
+  card=${source_dev%p2}
+  cid=$(cat "/sys/block/${card##*/}/device/cid") || fail "missing SD identity"
+  uuid=$(blkid -p -s UUID -o value "$source_dev") || fail "missing recovery UUID"
+  busybox mount -t ext4 -o ro,noload,nosuid,nodev,noexec "$source_dev" /media/source ||
+    fail "cannot mount SD recovery"
+  image=/media/source/rootfs.ext4.xz
+else
+  busybox mount -t vfat -o ro,nosuid,nodev,noexec,codepage=437,iocharset=iso8859-1 \
+    "$source_dev" /media/source || fail "cannot mount FAT32 USB"
+  image=/media/source/jetson-tk1-${variant}-debian12-rootfs.ext4.xz
+fi
 [ -f "$image" ] || fail "missing $image"
-echo "$checksum  $image" | busybox sha256sum -c - || fail "wrong release or corrupt USB file"
+echo "$checksum  $image" | busybox sha256sum -c - || fail "wrong release or corrupt installation file"
 size=$(blockdev --getsz "$disk") || fail "cannot read disk size"
 [ "$size" -ge $((sectors + 4096)) ] || fail "SATA disk too small"
 check_target
-echo "Source: $usb"
+echo "Source: $source_dev"
 lsblk -o NAME,SIZE,TYPE,MODEL "$disk" || fail "cannot display SATA disk"
+if [ "$source_type" = sd ]; then
+  mode=keep
+  if [ ! -b "${card}p3" ]; then
+    echo "After Debian starts, keep SD recovery and use free space for DATA (default)."
+    echo "Alternatively, ERASE-RECOVERY will reformat ALL of $source_dev for DATA."
+    printf 'Press Enter to keep recovery, or type ERASE-RECOVERY: '
+    read -r choice || fail "console disconnected"
+    case "$choice" in
+      '') ;;
+      ERASE-RECOVERY) mode=convert ;;
+      *) fail "invalid choice" ;;
+    esac
+  else
+    echo "Third SD partition detected. Keeping recovery and existing data."
+  fi
+fi
 printf 'ALL data on %s will be lost. Type ERASE-SATA to continue: ' "$disk"
 read -r answer && [ "$answer" = ERASE-SATA ] || fail "erase cancelled"
 check_target
@@ -100,7 +141,7 @@ check_target
 echo "Installing $image on $part..."
 xz -dc "$image" | dd of="$part" bs=4M iflag=fullblock conv=fsync status=progress ||
   fail "decompression or write failed"
-busybox umount /media/usb || fail "USB unmount failed"
+busybox umount /media/source || fail "source unmount failed"
 e2fsck -fy "$part"
 [ "$?" -le 1 ] || fail "filesystem check failed"
 resize2fs "$part" || fail "cannot expand rootfs"
@@ -108,10 +149,16 @@ resize2fs "$part" || fail "cannot expand rootfs"
 # This layout uses only /swapfile on the SSD. Ignore swap labels on other disks.
 busybox mount -t ext4 "$part" /media/ssd || fail "cannot mount installed rootfs"
 busybox sed -i '/^LABEL=swap /d' /media/ssd/etc/fstab || fail "cannot configure swap"
-busybox touch /media/ssd/boot/tk1-usb-installed || fail "cannot record USB installation"
+if [ "$source_type" = sd ]; then
+  [ "$(cat /media/ssd/boot/tk1-build-id)" = "$uuid" ] || fail "recovery UUID mismatch"
+  printf '%s %s %s\n' "$mode" "$cid" "$checksum" > /media/ssd/boot/tk1-sd-pending ||
+    fail "cannot record SD installation"
+else
+  busybox touch /media/ssd/boot/tk1-usb-installed || fail "cannot record USB installation"
+fi
 busybox umount /media/ssd || fail "SSD unmount failed"
 sync
-echo "Installed on $part. Remove the USB drive, leave the SD card inserted."
+echo "Installed on $part. Remove any USB storage, leave the SD card inserted."
 printf 'Press Enter to reboot: '
 read -r answer || fail "console disconnected"
 reboot -f
