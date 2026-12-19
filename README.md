@@ -208,8 +208,9 @@ below, or use the separate PXE installer entry documented under **PXE/TFTP
 network boot and rootfs installation**. Download `*-rootfs.ext4.xz` and
 `SHA256SUMS` from the same Release.
 
-For a 128 GB SSD, the recommended layout is a large `/dev/sda1` root partition
-and a 2 GiB `/dev/sda2` swap partition. Swap is useful on the TK1's 2 GB RAM,
+You can use a single `/dev/sda1` partition and skip to the existing partition
+instructions below. For a dedicated swap partition, the following example
+uses a large `/dev/sda1` and 2 GiB of swap on `/dev/sda2`. Swap helps with 2 GB RAM,
 especially with Docker. The image sets `vm.swappiness=10`, so normal operation
 prefers RAM and limits unnecessary SSD writes. Create the layout on a Linux
 host (replace `/dev/sdX` only after verifying the target disk):
@@ -271,6 +272,12 @@ image destroy all existing data on the target SSD. The generated rootfs is at
 least 14 GiB. On first boot, `tk1-grow-rootfs.service` expands its ext4
 filesystem to fill `/dev/sda1`; it does not alter the partition table. A weekly
 `fstrim.timer` is enabled for SSD maintenance.
+
+After expansion, `tk1-setup-swap.service` checks for active swap and a device
+labelled `swap` at boot. If neither exists and at least 6 GiB is available,
+it creates a 4 GiB `/swapfile` (mode `0600`), activates it and adds it to
+`/etc/fstab`. Existing files and entries are preserved. If space is low or
+the kernel lacks swap support, boot continues without creating the file.
 
 ## Preparing boot media
 
@@ -504,6 +511,7 @@ swapon --show
 cat /proc/sys/vm/swappiness
 findmnt /
 systemctl status tk1-grow-rootfs.service
+journalctl -b -u tk1-setup-swap.service
 docker run --rm hello-world
 ```
 

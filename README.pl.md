@@ -205,8 +205,9 @@ zgodnie z instrukcją poniżej albo użyć osobnej pozycji instalacyjnej w menu 
 opisanej w sekcji **Bootowanie sieciowe PXE/TFTP + instalacja rootfs**. Pobierz
 `*-rootfs.ext4.xz` i `SHA256SUMS` z tego samego Release.
 
-Dla SSD 128 GB zalecany układ to duża partycja root `/dev/sda1` oraz partycja
-swap 2 GiB jako `/dev/sda2`. Swap jest przydatny przy 2 GB RAM w TK1, zwłaszcza
+Wystarczy jedna partycja `/dev/sda1`. Jeśli już ją masz, przejdź do instrukcji
+dla istniejącej partycji poniżej. Przykład z osobną partycją swap przewiduje
+dużą partycję `/dev/sda1` i 2 GiB na `/dev/sda2`. Swap przydaje się przy 2 GB RAM, zwłaszcza
 z Dockerem. Obraz ustawia `vm.swappiness=10`, więc system preferuje RAM i
 ogranicza zbędne zapisy na SSD. Utwórz partycje na komputerze z Linuxem
 (zastąp `/dev/sdX` dopiero po sprawdzeniu urządzenia):
@@ -268,6 +269,13 @@ dotychczasową zawartość SSD. Wygenerowany rootfs ma co najmniej 14 GiB. Podcz
 pierwszego startu `tk1-grow-rootfs.service` rozszerza ext4 do pełnego rozmiaru
 `/dev/sda1`; usługa nie zmienia tablicy partycji. Do obsługi SSD włączony jest
 cotygodniowy `fstrim.timer`.
+
+Po rozszerzeniu ext4 usługa `tk1-setup-swap.service` przy każdym starcie
+sprawdza, czy swap jest aktywny lub istnieje urządzenie z etykietą `swap`.
+Jeśli żaden z tych warunków nie zachodzi i dostępne jest co najmniej 6 GiB,
+tworzy plik `/swapfile` o rozmiarze 4 GiB z uprawnieniami `0600`, aktywuje go
+i dodaje wpis do `/etc/fstab`. Zachowuje istniejący plik i wpis. Jeśli brakuje
+miejsca lub kernel nie obsługuje swapu, system uruchamia się bez tworzenia pliku.
 
 ## Przygotowanie nośnika boot
 
@@ -504,6 +512,7 @@ swapon --show
 cat /proc/sys/vm/swappiness
 findmnt /
 systemctl status tk1-grow-rootfs.service
+journalctl -b -u tk1-setup-swap.service
 docker run --rm hello-world
 ```
 

@@ -376,6 +376,62 @@ RemainAfterExit=yes
 WantedBy=multi-user.target
 EOF
 
+cat > /usr/local/sbin/tk1-setup-swap <<'EOF'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+# The NVIDIA kernel is prebuilt. Check swap support on the running board.
+if [[ ! -r /proc/swaps ]]; then
+  echo "Kernel swap support unavailable, skipping swapfile" >&2
+  exit 0
+fi
+if awk 'NR > 1 { active=1 } END { exit !active }' /proc/swaps ||
+   blkid -L swap >/dev/null; then
+  exit 0
+fi
+if [[ -e /swapfile || -L /swapfile ]] || grep -Eq '^[[:space:]]*/swapfile[[:space:]]' /etc/fstab; then
+  echo "Preserving existing /swapfile configuration"
+  exit 0
+fi
+
+# Reserve 2 GiB for Debian.
+available_kib=$(df --output=avail -k / | tail -n 1)
+if (( available_kib < 6 * 1024 * 1024 )); then
+  echo "Less than 6 GiB free on /, skipping swapfile" >&2
+  exit 0
+fi
+
+umask 077
+tmp=$(mktemp /.tk1-swap.XXXXXXXX)
+trap 'rm -f -- "$tmp"' EXIT
+# Write every block for compatibility with the L4T kernel.
+dd if=/dev/zero of="$tmp" bs=1M count=4096 conv=fsync status=none
+chmod 0600 "$tmp"
+mkswap "$tmp"
+ln -T "$tmp" /swapfile
+rm -f -- "$tmp"
+trap 'rm -f /swapfile' EXIT
+swapon /swapfile
+trap - EXIT
+echo '/swapfile none swap sw,nofail 0 0' >> /etc/fstab
+EOF
+chmod 0755 /usr/local/sbin/tk1-setup-swap
+
+cat > /etc/systemd/system/tk1-setup-swap.service <<'EOF'
+[Unit]
+Description=Create fallback swap on the Jetson TK1 SSD
+Wants=tk1-grow-rootfs.service
+After=tk1-grow-rootfs.service swap.target
+ConditionPathExists=/var/lib/tk1-grow-rootfs/done
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/tk1-setup-swap
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
 cat > /usr/local/sbin/tk1-rtl2832-mode <<'EOF'
 #!/usr/bin/env bash
 set -Eeuo pipefail
@@ -520,7 +576,7 @@ fi
 test -f /lib/systemd/system/systemd-resolved.service
 systemctl enable systemd-networkd.service systemd-resolved.service
 systemctl enable ssh.service docker.service serial-getty@ttyS0.service
-systemctl enable fstrim.timer tk1-grow-rootfs.service
+systemctl enable fstrim.timer tk1-grow-rootfs.service tk1-setup-swap.service
 systemctl set-default multi-user.target
 
 rm -f /usr/sbin/policy-rc.d
