@@ -32,6 +32,7 @@ install -m 0644 /tmp/resolv.conf.build /etc/resolv.conf
 rm -f /tmp/resolv.conf.build
 
 /bin/busybox --list | grep -Fx udhcpc >/dev/null
+/bin/busybox sh -n /etc/initramfs-tools/scripts/init-premount/tk1-usb-installer
 
 install -d -m 0755 \
   /etc/initramfs-tools/hooks \
@@ -52,7 +53,7 @@ esac
 . /usr/share/initramfs-tools/hook-functions
 
 for command_name in \
-  awk blockdev curl dd e2fsck ip lsblk mkswap parted partprobe sha256sum xz; do
+  awk blkid blockdev curl dd e2fsck ip lsblk mkswap parted partprobe resize2fs sha256sum xz; do
   command_path=$(command -v "$command_name")
   copy_exec "$command_path"
 done
@@ -108,7 +109,8 @@ esac
 exit 0
 UDHCPC
 chmod 0755 "$DESTDIR/bin/tk1-udhcpc"
-for module_name in r8169 ahci ahci_tegra libahci sd_mod; do
+for module_name in r8169 ahci ahci_tegra libahci sd_mod usb_storage uas \
+  ehci_tegra xhci_tegra usbhid hid_generic vfat nls_cp437 nls_iso8859_1; do
   manual_add_modules "$module_name" || true
 done
 EOF
@@ -292,7 +294,7 @@ e2fsck_status=$?
 if [ "$e2fsck_status" -gt 1 ]; then
   rescue_shell "e2fsck failed with status $e2fsck_status"
 fi
-if [ -b /dev/sda2 ]; then
+if [ "$layout_choice" = 2 ]; then
   mkswap -L swap /dev/sda2 || rescue_shell "cannot initialize /dev/sda2 swap"
 fi
 sync
@@ -386,7 +388,7 @@ if [[ ! -r /proc/swaps ]]; then
   exit 0
 fi
 if awk 'NR > 1 { active=1 } END { exit !active }' /proc/swaps ||
-   blkid -L swap >/dev/null; then
+   { grep -q '^LABEL=swap ' /etc/fstab && blkid -L swap >/dev/null; }; then
   exit 0
 fi
 if [[ -e /swapfile || -L /swapfile ]] || grep -Eq '^[[:space:]]*/swapfile[[:space:]]' /etc/fstab; then

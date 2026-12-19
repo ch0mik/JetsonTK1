@@ -100,6 +100,7 @@ available as a workflow artifact for 14 days. A normal build produces:
 
 ```text
 jetson-tk1-<variant>-debian12-boot-sd.img.xz
+jetson-tk1-<variant>-debian12-installer-sd.img.xz
 jetson-tk1-<variant>-debian12-boot.ext2.xz
 jetson-tk1-<variant>-debian12-rootfs.ext4.xz
 jetson-tk1-<variant>-debian12-boot-files.tar.xz
@@ -123,12 +124,12 @@ verify them before writing anything to removable media:
 sha256sum -c SHA256SUMS
 ```
 
-The root filesystem image is required, followed by exactly one of the four
-boot deployment methods:
+Use the root filesystem image with one of the following boot methods.
 
 | Generated file | Purpose and next step |
 | --- | --- |
-| `*-rootfs.ext4.xz` | Required: write it to the SATA SSD partition `/dev/sda1`. |
+| `*-rootfs.ext4.xz` | Copy to USB for offline installation or write to the SATA SSD partition `/dev/sda1`. |
+| `*-installer-sd.img.xz` | SD card with a USB installer menu and normal SATA boot. |
 | `*-boot-sd.img.xz` | Easiest option for a dedicated SD card: write it to the whole card. |
 | `*-boot.ext2.xz` | Write it to an existing dedicated boot partition; it replaces that partition. |
 | `*-boot-files.tar.xz` | Non-destructive alternative: extract the boot files onto an already formatted boot partition. |
@@ -136,9 +137,22 @@ boot deployment methods:
 | `*-manifest.txt` | Build metadata for identification and troubleshooting; do not flash it. |
 | `SHA256SUMS` | Checksums for verifying every generated file. |
 
-Do not deploy all four boot variants. Choose the one matching the existing
-boot-media layout, then follow **Preparing the SATA rootfs** and **Preparing
-boot media** below.
+### Offline installation from USB
+
+1. Write `*-installer-sd.img.xz` to the whole SD card with an XZ-aware imager.
+   The standard `*-boot-sd.img.xz` has no installer menu.
+2. Use a FAT32 USB partition labelled `TK1INSTALL`. Copy the matching
+   `*-rootfs.ext4.xz` from the **same build** to its top level without renaming
+   or decompressing it. The compressed file must be smaller than 4 GiB.
+3. Boot with the card, USB drive and SATA SSD connected. Select **INSTALL from
+   USB** in U-Boot. The default boots the existing system. Use a serial console
+   if the menu is unavailable on HDMI.
+4. Check the displayed SATA model and size. **Typing `ERASE-SATA` destroys
+   all data on that disk.** The installer verifies SHA-256 before partitioning,
+   creates one GPT partition and expands ext4. Skip manual SSD preparation.
+5. When prompted, remove USB and leave the installer SD inserted for normal
+   boot. The SSD should now be `/dev/sda`. The first boot provisions `/swapfile`
+   on the SSD subject to the free space and kernel requirements below.
 
 ### Building locally
 

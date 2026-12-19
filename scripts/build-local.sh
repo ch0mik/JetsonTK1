@@ -167,6 +167,7 @@ rm -f -- \
   "$output/$base-boot-files.tar.xz" \
   "$output/$base-pxe.tar.xz" \
   "$output/$base-boot-sd.img.xz" \
+  "$output/$base-installer-sd.img.xz" \
   "$output/$base-boot.ext2.xz" \
   "$output/$base-rootfs.ext4.xz" \
   "$output/$base-manifest.txt" \
@@ -276,6 +277,7 @@ cd "$output"
 sha256sum --check SHA256SUMS
 for artifact in \
   "$base-boot-files.tar.xz" "$base-pxe.tar.xz" "$base-boot-sd.img.xz" \
+  "$base-installer-sd.img.xz" \
   "$base-boot.ext2.xz" "$base-rootfs.ext4.xz" "$base-manifest.txt"; do
   [[ -s "$artifact" ]] || die "missing or empty artifact: $artifact"
 done

@@ -100,6 +100,7 @@ GitHub Release. Bez publikacji wyniki są dostępne jako artefakt workflow przez
 
 ```text
 jetson-tk1-<variant>-debian12-boot-sd.img.xz
+jetson-tk1-<variant>-debian12-installer-sd.img.xz
 jetson-tk1-<variant>-debian12-boot.ext2.xz
 jetson-tk1-<variant>-debian12-rootfs.ext4.xz
 jetson-tk1-<variant>-debian12-boot-files.tar.xz
@@ -124,12 +125,12 @@ katalogu. Przed zapisem na jakikolwiek nośnik sprawdź ich integralność:
 sha256sum -c SHA256SUMS
 ```
 
-Obraz głównego systemu plików jest obowiązkowy. Następnie wybierz dokładnie
-jedną z czterech metod instalacji plików boot:
+Do obrazu głównego systemu plików wybierz jedną z poniższych metod rozruchu.
 
 | Wygenerowany plik | Przeznaczenie i następny krok |
 | --- | --- |
-| `*-rootfs.ext4.xz` | Wymagany: zapisz na partycji `/dev/sda1` dysku SATA. |
+| `*-rootfs.ext4.xz` | Skopiuj na pendrive do instalacji offline albo zapisz na partycji `/dev/sda1` dysku SATA. |
+| `*-installer-sd.img.xz` | Karta SD z menu instalacji z USB i zwykłym startem z SATA. |
 | `*-boot-sd.img.xz` | Najprostsza opcja dla dedykowanej karty SD: zapisz na całym urządzeniu. |
 | `*-boot.ext2.xz` | Zapisz na istniejącej dedykowanej partycji boot; jej zawartość zostanie zastąpiona. |
 | `*-boot-files.tar.xz` | Alternatywa bez formatowania: rozpakuj pliki na przygotowanej partycji boot. |
@@ -137,9 +138,23 @@ jedną z czterech metod instalacji plików boot:
 | `*-manifest.txt` | Metadane buildu do identyfikacji i diagnostyki; tego pliku się nie flashuje. |
 | `SHA256SUMS` | Sumy kontrolne wszystkich wygenerowanych plików. |
 
-Nie wdrażaj wszystkich czterech wariantów boot. Wybierz jeden pasujący do układu
-nośnika, a potem wykonaj instrukcje **Przygotowanie rootfs SATA** i
-**Przygotowanie nośnika boot** poniżej.
+### Instalacja offline z pendrive’a
+
+1. Nagraj `*-installer-sd.img.xz` na całą kartę SD programem obsługującym XZ.
+   Zwykły obraz `*-boot-sd.img.xz` nie zawiera menu instalacji.
+2. Użyj partycji FAT32 z etykietą `TK1INSTALL`. Do katalogu głównego pendrive’a
+   skopiuj `*-rootfs.ext4.xz` z **tego samego buildu**, bez zmiany nazwy ani
+   rozpakowywania. Skompresowany plik musi być mniejszy niż 4 GiB.
+3. Uruchom TK1 z kartą SD, pendrive’em i SSD SATA. W menu U-Boot wybierz
+   **INSTALL from USB**. Domyślna opcja uruchamia istniejący system.
+   Jeśli menu nie widać na HDMI, użyj konsoli szeregowej.
+4. Sprawdź model i pojemność SSD. **Wpisanie `ERASE-SATA` usuwa wszystkie
+   dane z tego dysku.** Instalator sprawdza SHA-256 przed zmianą partycji,
+   tworzy jedną partycję GPT i rozszerza ext4. Pomiń ręczne przygotowanie SSD.
+5. Po komunikacie odłącz pendrive i pozostaw kartę instalacyjną w TK1 do
+   zwykłego rozruchu. SSD powinien być wtedy widoczny jako `/dev/sda`.
+   Przy pierwszym starcie system utworzy `/swapfile` na SSD, jeśli wystarczy
+   miejsca i kernel obsługuje swap.
 
 ### Budowanie lokalne
 

@@ -156,6 +156,8 @@ jobs:
           cd release
           sha256sum --check SHA256SUMS
           test "$(find . -maxdepth 1 -name '*-boot-sd.img.xz' | wc -l)" -eq 1
+          test -s jetson-tk1-mainline-debian12-installer-sd.img.xz
+          xz -t jetson-tk1-mainline-debian12-installer-sd.img.xz
           test "$(find . -maxdepth 1 -name '*-rootfs.ext4.xz' | wc -l)" -eq 1
           test "$(find . -maxdepth 1 -name '*-boot.ext2.xz' | wc -l)" -eq 1
           test "$(find . -maxdepth 1 -name '*-pxe.tar.xz' | wc -l)" -eq 1
@@ -228,6 +230,9 @@ jobs:
           notes=$(cat <<EOF
           Mainline Linux ${KERNEL_VERSION}, Nouveau/Mesa, Docker CE and Debian 12 armhf.
           Includes SATA rootfs, SD/eMMC boot and PXE/TFTP deployment assets.
+          Use *-boot-sd.img.xz for normal boot or *-installer-sd.img.xz for
+          offline installation from a FAT32 USB drive labelled TK1INSTALL.
+          Copy this release's compressed rootfs to USB. Installation erases the SSD.
 
           Verify the download with \`sha256sum -c SHA256SUMS\` before flashing.
           See README.md for bootloader requirements and first-login instructions.

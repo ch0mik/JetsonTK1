@@ -124,6 +124,46 @@ cp "$manifest" "$pxe_payload/manifest.txt"
 xz -T0 -3 -c "$root_image" > "$output/$base-rootfs.ext4.xz"
 rootfs_sha256=$(sha256sum "$output/$base-rootfs.ext4.xz" | awk '{print $1}')
 rootfs_min_sectors=$((rootfs_size_mib * 2048))
+# Only the installer card gets a USB menu entry. Keep both U-Boot lookup paths
+# identical and bind installation to this build's compressed rootfs.
+installer_image="$work/installer.ext2"
+cp "$boot_image" "$installer_image"
+mount -o loop "$installer_image" "$boot_mount"
+menu="$boot_mount/boot/extlinux/extlinux.conf"
+sed -i -e 's/^TIMEOUT .*/TIMEOUT 100/' -e 's/^MENU TITLE .*/& - USB installer/' "$menu"
+cat >> "$menu" <<EOF
+
+LABEL install-usb
+  MENU LABEL INSTALL from USB - ERASE SATA SSD
+  LINUX /boot/zImage
+  INITRD /boot/initrd.img
+  FDT /boot/tegra124-jetson-tk1.dtb
+  APPEND ${kernel_args} tk1_usb=$variant tk1_sha=$rootfs_sha256 tk1_sectors=$rootfs_min_sectors
+
+LABEL rescue
+  MENU LABEL Rescue shell
+  LINUX /boot/zImage
+  INITRD /boot/initrd.img
+  FDT /boot/tegra124-jetson-tk1.dtb
+  APPEND ${kernel_args} break=premount
+EOF
+cp "$menu" "$boot_mount/extlinux/extlinux.conf"
+umount "$boot_mount"
+e2fsck -fn "$installer_image"
+for path in /boot/extlinux/extlinux.conf /extlinux/extlinux.conf; do
+  normal=$(debugfs -R "cat $path" "$boot_image")
+  installer=$(debugfs -R "cat $path" "$installer_image")
+  grep -Fx 'DEFAULT primary' <<<"$normal" >/dev/null
+  grep -Fx 'DEFAULT primary' <<<"$installer" >/dev/null
+  [[ "$normal" != *tk1_usb=* ]]
+  grep -F "tk1_usb=$variant tk1_sha=$rootfs_sha256 tk1_sectors=$rootfs_min_sectors" \
+    <<<"$installer" >/dev/null
+done
+installer_disk="$work/$base-installer-sd.img"
+cp "$boot_disk_image" "$installer_disk"
+dd if="$installer_image" of="$installer_disk" bs=1M seek=1 conv=notrunc status=none
+xz -T0 -3 -c "$installer_disk" > "$output/$base-installer-sd.img.xz"
+
 printf '%s  %s\n' "$rootfs_sha256" "$base-rootfs.ext4.xz" > \
   "$pxe_payload/rootfs.sha256"
 
@@ -184,6 +224,7 @@ cp "$manifest" "$output/$base-manifest.txt"
   "$base-boot-files.tar.xz" \
   "$base-pxe.tar.xz" \
   "$base-boot-sd.img.xz" \
+  "$base-installer-sd.img.xz" \
   "$base-boot.ext2.xz" \
   "$base-rootfs.ext4.xz" \
   "$base-manifest.txt" > SHA256SUMS)

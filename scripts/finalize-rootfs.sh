@@ -47,7 +47,10 @@ if ! bash "$script_dir/run-in-rootfs.sh" "$rootfs" \
   exit 1
 fi
 bash "$script_dir/run-in-rootfs.sh" "$rootfs" /bin/bash -c \
-  'lsinitramfs "$1" | grep -F "scripts/init-premount/tk1-network-installer" >/dev/null' \
+  'entries=$(lsinitramfs "$1") || exit 1
+   for installer in tk1-network-installer tk1-usb-installer; do
+     grep -Fx "scripts/init-premount/$installer" <<<"$entries" >/dev/null || exit 1
+   done' \
   _ "/boot/initrd.img-$kernel_version"
 
 rm -f "$rootfs/usr/bin/qemu-arm-static"
