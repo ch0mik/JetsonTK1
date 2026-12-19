@@ -14,7 +14,16 @@ for arg in $(cat /proc/cmdline); do
     tk1_sectors=*) sectors=${arg#*=} ;;
   esac
 done
-[ -n "$variant" ] || exit 0
+if [ -z "$variant" ]; then
+  case " $(cat /proc/cmdline) " in
+    *" tk1_installer=1 "*) exit 0 ;;
+    *" root=/dev/sda1 "*)
+      echo "Normal boot from /dev/sda1. No installation or partitioning."
+      /bin/tk1-disks
+      ;;
+  esac
+  exit 0
+fi
 exec </dev/console >/dev/console 2>&1
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 set -o pipefail
@@ -88,7 +97,9 @@ for attempt in $(busybox seq 1 30); do
   [ -n "$disk" ] && [ -n "$source_dev" ] && break
   sleep 1
 done
-[ -n "$disk" ] && [ -b "$disk" ] || fail "expected exactly one SATA disk"
+/bin/tk1-disks
+[ -n "$disk" ] || fail "no SATA disk identified. Check SATA power, cable and drive. No partition required."
+[ -b "$disk" ] || fail "expected exactly one SATA disk"
 [ -n "$source_dev" ] && [ -b "$source_dev" ] || fail "expected one TK1RECOVERY SD or TK1INSTALL USB partition for the selected mode"
 sys=/sys/block/${disk##*/}
 identity=$(busybox readlink -f "$sys/device") || fail "missing SATA path"
@@ -132,12 +143,18 @@ fi
 printf 'ALL data on %s will be lost. Type ERASE-SATA to continue: ' "$disk"
 read -r answer && [ "$answer" = ERASE-SATA ] || fail "erase cancelled"
 check_target
+echo "Creating GPT and $part on $disk. The rootfs image supplies ext4."
 parted -s "$disk" mklabel gpt mkpart rootfs ext4 1MiB 100% || fail "partitioning failed"
 partprobe "$disk" || fail "partition rescan failed"
 udevadm settle || fail "device discovery failed"
+for attempt in $(busybox seq 1 10); do
+  [ -b "$part" ] && break
+  sleep 1
+done
+/bin/tk1-disks
 check_target
-[ -b "$part" ] && [ "$(blockdev --getsz "$part")" -ge "$sectors" ] ||
-  fail "missing or undersized root partition"
+[ -b "$part" ] || fail "$part did not appear after partitioning $disk"
+[ "$(blockdev --getsz "$part")" -ge "$sectors" ] || fail "$part is too small for rootfs"
 echo "Installing $image on $part..."
 xz -dc "$image" | dd of="$part" bs=4M iflag=fullblock conv=fsync status=progress ||
   fail "decompression or write failed"

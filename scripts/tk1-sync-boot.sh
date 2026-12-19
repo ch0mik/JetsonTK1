@@ -28,8 +28,27 @@ for dir in "$boot" "$boot/extlinux" "$card/extlinux"; do
   [[ ! -L "$dir" ]] || skip "unexpected link in boot path"
 done
 
+expected_root=/dev/sda1
+entry=primary
+previous=previous
+if [[ -f /etc/tk1-live-uuid ]]; then
+  expected_root="UUID=$(cat /etc/tk1-live-uuid)"
+  [[ $(findmnt -rn -M / -o SOURCE) == "${device%p1}p2" ]] || skip "Live root and BOOT must share one SD"
+  if grep -qx 'LABEL live' "$menu"; then
+    entry=live
+    previous=previous-live
+  fi
+elif [[ -f /etc/tk1-sata-uuid ]]; then
+  expected_root="UUID=$(cat /etc/tk1-sata-uuid)"
+fi
+awk -v label="$entry" -v root="root=$expected_root" '
+  /^LABEL / {active=($2==label)}
+  active && $1=="APPEND" {for (i=2;i<=NF;i++) if ($i==root) found=1}
+  END {exit !found}
+' "$menu" || skip "unexpected root for $entry"
+
 publish_menu() (
-  [[ $1 == 'DEFAULT primary'* && $1 == *'LABEL primary'* && $1 == *'root=/dev/sda1'* ]]
+  [[ $1 == 'DEFAULT primary'* && $1 == *'LABEL primary'* && $1 == *"root=$expected_root "* ]]
   local first second
   first=$(mktemp "$menu.XXXXXX")
   second=$(mktemp "$alternate.XXXXXX") || { rm -f "$first"; return 1; }
@@ -68,7 +87,7 @@ version=${1:-$(uname -r)}
 [[ $version =~ ^[a-zA-Z0-9][a-zA-Z0-9._+-]*$ ]] || skip "invalid kernel version"
 # update-initramfs -k all may process an older ABI after the newest one.
 if [[ $# -ge 2 ]]; then
-  primary=$(awk '/^LABEL / {p=($2=="primary")} p && /MENU LABEL Debian 12/ {print $NF}' "$menu")
+  primary=$(awk -v label="$entry" '/^LABEL / {p=($2==label)} p && /MENU LABEL Debian 12/ {print $NF}' "$menu")
   primary=${primary%?}
   primary=${primary#(}
   if [[ -n "$primary" ]] && dpkg --compare-versions "$version" lt "$primary"; then
@@ -88,18 +107,17 @@ done
 [[ $(od -An -tx1 -j36 -N4 "$kernel" | tr -d ' ') == 18286f01 ]] || skip "invalid ARM zImage"
 [[ $(od -An -tx1 -N4 "$tree" | tr -d ' ') == d00dfeed ]] || skip "invalid DTB"
 
-current=$(awk '/^LABEL / {p=($2=="primary")} p && $1=="LINUX" {print $2}' "$menu")
-[[ $current =~ ^/boot/(tk1-[abc]/)?zImage$ ]] || skip "unknown primary kernel path"
+current=$(awk -v label="$entry" '/^LABEL / {p=($2==label)} p && $1=="LINUX" {print $2}' "$menu")
+[[ $current =~ ^/boot/(tk1-[abcde]/)?zImage$ ]] || skip "unknown kernel path"
 active=$card${current%/*}
 if cmp -s "$kernel" "$active/zImage" && cmp -s "$initrd" "$active/initrd.img" &&
    cmp -s "$tree" "$active/$dtb"; then
   exit 0
 fi
 
-# Never overwrite files referenced by either boot entry. Keep the factory
-# files at /boot intact for the USB installer and rescue shell.
+# SATA and Live can each reference a current and previous kernel.
 target=
-for slot in tk1-a tk1-b tk1-c; do
+for slot in tk1-a tk1-b tk1-c tk1-d tk1-e; do
   if ! grep -Fq "/boot/$slot/" "$menu"; then
     target=$boot/$slot
     break
@@ -114,18 +132,19 @@ cmp "$kernel" "$target/zImage"
 cmp "$initrd" "$target/initrd.img"
 cmp "$tree" "$target/$dtb"
 
-updated=$(awk -v slot="$slot" -v version="$version" '
+updated=$(awk -v slot="$slot" -v version="$version" -v label="$entry" -v backup="$previous" '
   /^LABEL / {entry=$2}
-  entry=="previous" {next}
-  entry=="primary" {
+  entry==backup {next}
+  entry==label {
     old=$0
-    sub(/^LABEL primary$/, "LABEL previous", old)
+    sub(/^LABEL .*/, "LABEL " backup, old)
     sub(/MENU LABEL /, "MENU LABEL Previous - ", old)
     if (NF) previous=previous old "\n"
     else next
-    if ($1=="MENU" && $2=="LABEL") $0="  MENU LABEL Debian 12 (" version ")"
+    if ($1=="MENU" && $2=="LABEL")
+      $0="  MENU LABEL Debian 12 " (label=="live" ? "Live SD " : ($4=="12" && $5=="SATA" ? "SATA " : "")) "(" version ")"
     if ($1=="LINUX" || $1=="INITRD" || $1=="FDT")
-      sub(/\/boot\/(tk1-[abc]\/)?/, "/boot/" slot "/")
+      sub(/\/boot\/(tk1-[abcde]\/)?/, "/boot/" slot "/")
   }
   {print}
   END {print ""; printf "%s", previous}

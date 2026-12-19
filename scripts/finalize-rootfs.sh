@@ -48,6 +48,10 @@ if ! bash "$script_dir/run-in-rootfs.sh" "$rootfs" \
 fi
 bash "$script_dir/run-in-rootfs.sh" "$rootfs" /bin/bash -c \
   'entries=$(lsinitramfs "$1") || exit 1
+   for tool in tk1-disks fdisk; do
+     grep -Eq "(^|/)s?bin/$tool$" <<<"$entries" || exit 1
+   done
+   grep -Fxq "scripts/panic/tk1-storage" <<<"$entries" || exit 1
    for installer in tk1-network-installer tk1-usb-installer; do
      grep -Fx "scripts/init-premount/$installer" <<<"$entries" >/dev/null || exit 1
    done' \

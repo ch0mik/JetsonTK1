@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Sourced by build-image.sh after packaging the SATA images.
+build_live_sd() {
+  local root_uuid boot_uuid live_args live_boot header menu start size path
+  root_uuid=$(cat /proc/sys/kernel/random/uuid)
+  boot_uuid=$(cat /proc/sys/kernel/random/uuid)
+  start=$((1 + boot_size_mib))
+  size=$((start + rootfs_size_mib))
+
+  # A SATA image from this build can be connected at the same time.
+  e2fsck -fp "$root_image" || [[ $? == 1 ]]
+  tune2fs -U "$root_uuid" -L TK1LIVE "$root_image"
+  mount -o loop "$root_image" "$root_mount"
+  printf '%s\n' "$root_uuid" > "$root_mount/etc/tk1-live-uuid"
+  cat > "$root_mount/etc/fstab" <<EOF
+UUID=$root_uuid / ext4 defaults,noatime 0 1
+UUID=$boot_uuid /boot/uboot ext2 defaults,noatime,nofail,x-systemd.device-timeout=5s 0 2
+EOF
+  local units="$root_mount/etc/systemd/system"
+  rm -f "$units/multi-user.target.wants/tk1-setup-swap.service" \
+    "$units/multi-user.target.wants/tk1-boot-menu.service" \
+    "$units/timers.target.wants/tk1-finalize-sd.timer" \
+    "$root_mount/usr/local/sbin/tk1-setup-swap" \
+    "$root_mount/etc/sysctl.d/90-jetson-tk1-swap.conf"
+  ln -sfn /dev/null "$units/tk1-setup-swap.service"
+  ln -sfn /dev/null "$units/swap.target"
+  install -m 0755 "$(dirname "$0")/tk1-grow-live.sh" "$root_mount/usr/local/sbin/tk1-grow-rootfs"
+  install -m 0755 "$(dirname "$0")/tk1-install-to-sata.sh" "$root_mount/usr/local/sbin/tk1-install-to-sata"
+  bash -n "$root_mount/usr/local/sbin/tk1-install-to-sata"
+  sed -i 's|^Description=.*|Description=Expand the Jetson TK1 Live SD root filesystem|' \
+    "$units/tk1-grow-rootfs.service"
+  test ! -e "$root_mount/swapfile"
+  test -x "$root_mount/usr/bin/growpart"
+  umount "$root_mount"
+  e2fsck -fn "$root_image"
+
+  live_args="${kernel_args/root=\/dev\/sda1/root=UUID=$root_uuid} tk1_live=1 noresume systemd.gpt_auto=0"
+  menu="$work/boot/boot/extlinux/extlinux.conf"
+  sed -i -e "s|^  APPEND .*|  APPEND $live_args|" -e '/^MENU TITLE /s/$/ - Live SD/' "$menu"
+  cp "$menu" "$work/boot/extlinux/extlinux.conf"
+  sed -i "s|^root_device=.*|root_device=UUID=$root_uuid|" "$work/boot/manifest.txt"
+  live_boot="$work/live.ext2"
+  truncate -s "${boot_size_mib}M" "$live_boot"
+  mkfs.ext2 -F -m 0 -L BOOT -U "$boot_uuid" -d "$work/boot" "$live_boot"
+  e2fsck -fn "$live_boot"
+  for path in /boot/extlinux/extlinux.conf /extlinux/extlinux.conf; do
+    cmp "$menu" <(debugfs -R "cat $path" "$live_boot")
+  done
+  grep -Fq "root=UUID=$root_uuid " "$menu"
+  ! grep -Eq '/dev/sda|tk1_(sd|usb)=' "$menu" || return 1
+
+  # Stream the three regions, avoiding a second 14 GiB working copy.
+  header="$work/live-mbr"
+  truncate -s "${size}M" "$header"
+  parted -s "$header" mklabel msdos mkpart primary ext2 1MiB "${start}MiB" \
+    set 1 boot on mkpart primary ext4 "${start}MiB" 100%
+  parted -ms "$header" unit s print | grep -F "2:$((start * 2048))s:$((size * 2048 - 1))s:" >/dev/null
+  truncate -s 1M "$header"
+  cat "$header" "$live_boot" "$root_image" | xz -T0 -3 -c > "$output/$base-live-sd.img.xz"
+}

@@ -130,6 +130,9 @@ kernel=$kernel_version
 rootfs_size_mib=$rootfs_size_mib
 boot_size_mib=$boot_size_mib
 root_device=/dev/sda1
+live_sd_size_mib=$((1 + boot_size_mib + rootfs_size_mib))
+live_sd_root_label=TK1LIVE
+live_sd_swap=disabled
 source_revision=${GITHUB_SHA:-local}
 build_run=${GITHUB_RUN_ID:-local}
 EOF
@@ -288,11 +291,15 @@ tar -C "$work/boot" -cJf "$output/$base-boot-files.tar.xz" .
 tar -C "$pxe_root" -cJf "$output/$base-pxe.tar.xz" .
 xz -T0 -3 -c "$boot_disk_image" > "$output/$base-boot-sd.img.xz"
 xz -T0 -3 -c "$boot_image" > "$output/$base-boot.ext2.xz"
+# All SATA artifacts are sealed. Reuse the temporary ext4 image for Live.
+source "$(dirname "$0")/build-live-sd.sh"
+build_live_sd
 cp "$manifest" "$output/$base-manifest.txt"
 (cd "$output" && sha256sum \
   "$base-boot-files.tar.xz" \
   "$base-pxe.tar.xz" \
   "$base-boot-sd.img.xz" \
+  "$base-live-sd.img.xz" \
   "$base-installer-sd.img.xz" \
   "$base-installer-full-sd.img.xz" \
   "$base-boot.ext2.xz" \

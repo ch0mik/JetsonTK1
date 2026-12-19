@@ -167,6 +167,7 @@ rm -f -- \
   "$output/$base-boot-files.tar.xz" \
   "$output/$base-pxe.tar.xz" \
   "$output/$base-boot-sd.img.xz" \
+  "$output/$base-live-sd.img.xz" \
   "$output/$base-installer-sd.img.xz" \
   "$output/$base-installer-full-sd.img.xz" \
   "$output/$base-boot.ext2.xz" \
@@ -200,6 +201,7 @@ if [[ "$variant" == mainline ]]; then
   for option in \
     CONFIG_CGROUPS CONFIG_NAMESPACES CONFIG_NET_NS CONFIG_SECCOMP \
     CONFIG_SWAP CONFIG_EXT4_FS CONFIG_SCSI CONFIG_BLK_DEV_SD CONFIG_ATA \
+    CONFIG_MMC_BLOCK CONFIG_MMC_SDHCI_TEGRA \
     CONFIG_SATA_AHCI CONFIG_AHCI_TEGRA CONFIG_R8169 CONFIG_DRM_TEGRA \
     CONFIG_DRM_TEGRA_STAGING CONFIG_NOUVEAU_PLATFORM_DRIVER \
     CONFIG_FW_LOADER CONFIG_HAMRADIO CONFIG_AX25_DAMA_SLAVE \
@@ -280,6 +282,7 @@ for artifact in \
   "$base-boot-files.tar.xz" "$base-pxe.tar.xz" "$base-boot-sd.img.xz" \
   "$base-installer-sd.img.xz" \
   "$base-installer-full-sd.img.xz" \
+  "$base-live-sd.img.xz" \
   "$base-boot.ext2.xz" "$base-rootfs.ext4.xz" "$base-manifest.txt"; do
   [[ -s "$artifact" ]] || die "missing or empty artifact: $artifact"
 done

@@ -109,6 +109,8 @@ jobs:
           xz -t jetson-tk1-nvidia-debian12-installer-sd.img.xz
           test -s jetson-tk1-nvidia-debian12-installer-full-sd.img.xz
           xz -t jetson-tk1-nvidia-debian12-installer-full-sd.img.xz
+          test -s jetson-tk1-nvidia-debian12-live-sd.img.xz
+          xz -t jetson-tk1-nvidia-debian12-live-sd.img.xz
           test "$(find . -maxdepth 1 -name '*-rootfs.ext4.xz' | wc -l)" -eq 1
           test "$(find . -maxdepth 1 -name '*-boot.ext2.xz' | wc -l)" -eq 1
           test "$(find . -maxdepth 1 -name '*-pxe.tar.xz' | wc -l)" -eq 1
@@ -185,6 +187,7 @@ jobs:
           NVIDIA kernel 3.10.40, proprietary Tegra drivers, CUDA 6.5,
           Docker CE and Debian 12 armhf. NVIDIA OpenCL is not available on TK1.
           Includes SATA rootfs, SD/eMMC boot and PXE/TFTP deployment assets.
+          For persistent Debian on SD without an SSD or swap, flash *-live-sd.img.xz.
           For offline installation from one SD card, flash *-installer-full-sd.img.xz.
           It includes the rootfs. Keep recovery by pressing Enter, then confirm SSD erasure.
           Use *-boot-sd.img.xz for normal boot or *-installer-sd.img.xz for

@@ -5,8 +5,8 @@
 Repozytorium buduje dwa eksperymentalne systemy Debian 12 (`armhf`) dla
 NVIDIA Jetson TK1. Fabryki działają na runnerach GitHub Actions i publikują
 oddzielne obrazy rozruchowe oraz obraz głównego systemu plików (rootfs).
-U-Boot ładuje kernel z SD, eMMC lub przez sieć. We wszystkich wariantach
-Debian montuje pierwszą partycję SSD SATA (`/dev/sda1`) jako `/`.
+U-Boot ładuje kernel z SD, eMMC lub przez sieć. W wersji Live cały system
+działa z SD. Pozostałe obrazy korzystają z pierwszej partycji SATA (`/dev/sda1`) jako `/`.
 
 ## Dostępne warianty
 
@@ -24,6 +24,7 @@ plików z jednego wariantu i jednego wydania, aby moduły na SSD pasowały do ke
 
 | Sytuacja | Przygotowanie | Czego wymaga kolejny start |
 | --- | --- | --- |
+| Praca bez SSD | [Live SD](#live-sd) z `*-live-sd.img.xz` | Tylko karta SD. Bez swapu. |
 | Pusty SSD, bez USB i sieci | [Pełna karta instalacyjna](#instalacja-z-jednej-karty-sd) z `*-installer-full-sd.img.xz` | Ta sama karta SD i SSD. Domyślnie na karcie zostaje kopia instalacyjna. |
 | Instalacja z pendrive’a | [Karta instalacyjna USB](#instalacja-offline-z-usb) z `*-installer-sd.img.xz` i pendrive FAT32 z `*-rootfs.ext4.xz` | Ta sama karta SD i SSD. Odłącz pendrive. |
 | SSD już zawiera zgodny rootfs | [Zwykła karta SD](#przygotowanie-nośnika-boot) z `*-boot-sd.img.xz` | Karta SD i SSD. Brak menu instalacji USB. |
@@ -44,6 +45,7 @@ partycji `BOOT` 512 MiB wybierz kartę według sposobu instalacji.
 
 | Sposób rozruchu | Wymagane miejsce | Zalecana karta SD |
 | --- | --- | --- |
+| Live SD (`*-live-sd.img.xz`) | Domyślnie 14 849 MiB. Przy karcie 16 GB sprawdź rzeczywistą pojemność. | **32 GB lub większa** |
 | Zwykły start (`*-boot-sd.img.xz`) | 514 MiB na całej karcie | **1 GB lub większa** |
 | Instalacja z USB (`*-installer-sd.img.xz`) | 514 MiB na całej karcie. Rootfs znajduje się na pendrivie. | **1 GB lub większa** |
 | Instalacja z samej SD (`*-installer-full-sd.img.xz`) | 513 MiB + rozmiar `TK1RECOVERY`, zależny od wariantu i wydania | **4 GB lub większa** |
@@ -146,6 +148,7 @@ GitHub Release. Bez publikacji wyniki są dostępne jako artefakt workflow przez
 jetson-tk1-<variant>-debian12-boot-sd.img.xz
 jetson-tk1-<variant>-debian12-installer-sd.img.xz
 jetson-tk1-<variant>-debian12-installer-full-sd.img.xz
+jetson-tk1-<variant>-debian12-live-sd.img.xz
 jetson-tk1-<variant>-debian12-boot.ext2.xz
 jetson-tk1-<variant>-debian12-rootfs.ext4.xz
 jetson-tk1-<variant>-debian12-boot-files.tar.xz
@@ -176,6 +179,7 @@ Wybierz jedną metodę rozruchu. Pełny obraz SD zawiera już plik rootfs.
 | --- | --- |
 | `*-rootfs.ext4.xz` | Skopiuj na pendrive do instalacji offline albo zapisz na partycji `/dev/sda1` dysku SATA. |
 | `*-installer-sd.img.xz` | Karta SD z menu instalacji z USB i zwykłym startem z SATA. |
+| `*-live-sd.img.xz` | Pełny Debian z trwałym zapisem na SD. Działa bez SSD i instalatora. |
 | `*-installer-full-sd.img.xz` | Samowystarczalny instalator SD, kopia do odzyskiwania systemu i rozruch z SATA. |
 | `*-boot-sd.img.xz` | Najprostsza opcja dla dedykowanej karty SD: zapisz na całym urządzeniu. |
 | `*-boot.ext2.xz` | Zapisz na istniejącej dedykowanej partycji boot; jej zawartość zostanie zastąpiona. |
@@ -183,6 +187,64 @@ Wybierz jedną metodę rozruchu. Pełny obraz SD zawiera już plik rootfs.
 | `*-pxe.tar.xz` | Drzewo TFTP z osobnym menu zwykłego startu i instalacji rootfs na SATA. |
 | `*-manifest.txt` | Metadane buildu do identyfikacji i diagnostyki; tego pliku się nie flashuje. |
 | `SHA256SUMS` | Sumy kontrolne wszystkich wygenerowanych plików. |
+
+### Live SD
+
+Wybierz `jetson-tk1-nvidia-debian12-live-sd.img.xz` lub
+`jetson-tk1-mainline-debian12-live-sd.img.xz`. Sprawdź SHA256SUMS i rozmiar
+po rozpakowaniu poleceniem `xz -l`. **Zapis obrazu usuwa całą zawartość karty.**
+Nagraj obraz na całą SD programem obsługującym XZ i uruchom kartę przez U-Boot.
+
+Pierwsza partycja BOOT (ext2, domyślnie 512 MiB) jest montowana w `/boot/uboot`.
+Druga partycja TK1LIVE (ext4) zawiera system i zachowuje zmiany. U-Boot przekazuje
+jej UUID do kernela. Przy pierwszym starcie Debian rozszerza drugą partycję i ext4
+do końca karty. Jeśli kernel wymaga ponownego odczytu tablicy partycji po restarcie,
+uruchom system ponownie. Skrypty Live pozostawiają SATA i eMMC bez zmian.
+System nie włącza pliku swap, partycji wymiany ani zram. Przy 2 GB RAM
+unikaj zadań wymagających dużej ilości pamięci.
+
+Sprawdź, czy `/` jest na SD, czy rozszerzenie się powiodło i czy lista swapu
+jest pusta. Do diagnostyki SATA służą też `sudo fdisk -l`, `lsscsi`, `smartctl` i `hdparm`.
+
+```sh
+findmnt /
+lsblk -o NAME,SIZE,TYPE,FSTYPE,LABEL,MOUNTPOINT
+systemctl status tk1-grow-rootfs.service
+swapon --show
+```
+
+#### Przeniesienie działającego Live SD na SATA
+
+Oba obrazy Live zawierają `tk1-install-to-sata`. Podłącz SSD do portu
+SATA przy wyłączonej płytce. Uruchom Live i sprawdź dysk bez zapisu.
+
+```sh
+sudo tk1-install-to-sata --check
+```
+
+Sprawdź model, numer seryjny i pojemność. Program wymaga jednego wolnego
+dysku SATA. Pomija USB, SD i eMMC. **Po potwierdzeniu skasuje wszystkie
+partycje na wskazanym dysku SATA.** Zrób kopię danych. Zatrzymaj kontenery,
+bazy danych i inne procesy zapisujące pliki. Kopiowanie działa na bieżącym
+systemie i nie tworzy migawki. Następnie uruchom polecenie instalacji.
+
+```sh
+sudo tk1-install-to-sata
+```
+
+Wpisz dokładnie potwierdzenie wyświetlone dla wybranego urządzenia, np.
+`ERASE-SATA /dev/sda`. Program tworzy GPT i jedną partycję ext4, kopiuje
+system, zainstalowane pakiety, konta, klucze SSH, konfigurację i dane użytkowników.
+Pomija inne zamontowane systemy plików oraz zawartość `/tmp` i `/run`.
+Na SSD tworzy nowy `/etc/fstab`. Własne punkty montowania dodaj ponownie.
+Przy obsłudze swapu w kernelu i co najmniej 6 GiB wolnego miejsca po skopiowaniu
+systemu powstaje plik `/swapfile` o rozmiarze 4 GiB wyłącznie na SSD.
+
+Po komunikacie o sukcesie pozostaw SD w slocie i wykonaj `sudo reboot`.
+U-Boot domyślnie uruchomi system z SSD po UUID. Wybierz **Debian 12 Live SD**
+w ciągu 3 sekund, aby wrócić do niezależnego systemu na SD bez swapu.
+Oba systemy używają tej samej partycji BOOT. Późniejsze zmiany danych
+na SSD i SD nie są synchronizowane. Sprawdź `findmnt /` i `swapon --show`.
 
 ### Instalacja z jednej karty SD
 
@@ -355,11 +417,12 @@ plików dla danej wersji kernela. Wymaga obrazu ARM zImage w `/boot/vmlinuz-<wer
 `/boot/initrd.img-<wersja>`, DTB dla TK1 i katalogu `/lib/modules/<wersja>`.
 Samo skopiowanie pliku do `/boot` nie uruchamia synchronizacji.
 
-Skrypt zapisuje zmieniony zestaw w wolnym katalogu `tk1-a`, `tk1-b` lub
-`tk1-c` w `/boot/uboot/boot`. Po porównaniu kopii zmienia obie wersje menu.
+Skrypt zapisuje zmieniony zestaw w wolnym katalogu od `tk1-a` do `tk1-e`
+w `/boot/uboot/boot`. Po migracji z Live każdy z systemów może zachować
+własny poprzedni kernel. Po porównaniu kopii skrypt zmienia obie wersje menu.
 Oryginalne pliki instalatora pozostają na karcie. Jeśli system przestanie
-startować, wybierz **Previous**. Zachowaj moduły poprzedniego kernela na
-SSD. Ten wybór dotyczy jednego rozruchu i nie cofa zmian w Debianie.
+startować, wybierz **Previous**. Zachowaj moduły poprzedniego kernela w danym
+systemie. Ten wybór dotyczy jednego rozruchu i nie cofa zmian w Debianie.
 
 Po ręcznej zmianie plików lub pominięciu aktualizacji z powodu braku karty
 sprawdź montowanie i podaj wersję kernela, którą chcesz ustawić jako domyślną.

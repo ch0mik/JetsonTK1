@@ -24,7 +24,8 @@ apt-get update
 apt-get install -y --no-install-recommends \
   systemd-sysv systemd-resolved dbus initramfs-tools sudo openssh-server ca-certificates curl gnupg \
   locales tzdata kmod iproute2 iptables nftables net-tools ethtool pciutils usbutils \
-  busybox-static e2fsprogs parted util-linux rsync xz-utils less vim-tiny \
+  busybox-static e2fsprogs fdisk parted util-linux rsync xz-utils less vim-tiny \
+  cloud-guest-utils hdparm lsscsi smartmontools \
   alsa-utils ax25-apps ax25-tools batctl iw rtl-sdr wireless-regdb wpasupplicant
 
 rm -f /etc/resolv.conf
@@ -53,7 +54,7 @@ esac
 . /usr/share/initramfs-tools/hook-functions
 
 for command_name in \
-  awk blkid blockdev curl dd e2fsck ip lsblk mkswap parted partprobe resize2fs sha256sum xz; do
+  awk blkid blockdev curl dd e2fsck fdisk ip lsblk mkswap parted partprobe resize2fs sha256sum xz; do
   command_path=$(command -v "$command_name")
   copy_exec "$command_path"
 done
@@ -64,6 +65,19 @@ mkdir -p "$DESTDIR/bin"
 for applet in awk cat date grep mkfifo reboot rm sha256sum sleep sync tee udhcpc; do
   ln -sf busybox "$DESTDIR/bin/$applet"
 done
+cat > "$DESTDIR/bin/tk1-disks" <<'DISKS'
+#!/bin/busybox sh
+echo "TK1 disks and partitions (read only)"
+lsblk -e 1,7 -o NAME,SIZE,TYPE,TRAN,FSTYPE,LABEL,MODEL || cat /proc/partitions
+for node in /sys/block/sd*; do
+  [ -e "$node/device" ] || continue
+  echo "${node##*/} -> $(busybox readlink -f "$node/device")"
+done
+busybox dmesg | grep -Ei 'ata[0-9]+:|ahci' | busybox tail -n 8
+echo "For full partition tables run: fdisk -l"
+exit 0
+DISKS
+chmod 0755 "$DESTDIR/bin/tk1-disks"
 cat > "$DESTDIR/bin/tk1-udhcpc" <<'UDHCPC'
 #!/bin/sh
 case "$1" in
@@ -110,11 +124,30 @@ exit 0
 UDHCPC
 chmod 0755 "$DESTDIR/bin/tk1-udhcpc"
 for module_name in r8169 ahci ahci_tegra libahci sd_mod usb_storage uas \
+  mmc_block sdhci_tegra \
   ehci_tegra xhci_tegra usbhid hid_generic vfat nls_cp437 nls_iso8859_1; do
   manual_add_modules "$module_name" || true
 done
 EOF
 chmod 0755 /etc/initramfs-tools/hooks/tk1-network-installer
+
+# Repeat the inventory after local-block retries have scrolled it off screen.
+install -d /etc/initramfs-tools/scripts/panic
+cat > /etc/initramfs-tools/scripts/panic/tk1-storage <<'EOF'
+#!/bin/sh
+[ "${1:-}" != prereqs ] || exit 0
+/bin/tk1-disks
+case " $(cat /proc/cmdline) " in
+  *" tk1_live=1 "*) echo "Live SD boot failed. Check the SD partitions and root UUID with blkid."; exit 0 ;;
+esac
+if [ ! -b /dev/sda ]; then
+  echo "No /dev/sda. Check SATA power, cable and drive before partitioning."
+elif [ ! -b /dev/sda1 ]; then
+  echo "Found /dev/sda without sda1. Verify the disk model and connection."
+fi
+echo "Normal boot never partitions disks. For a fresh install select INSTALL in U-Boot."
+EOF
+chmod 0755 /etc/initramfs-tools/scripts/panic/tk1-storage
 
 cat > /etc/initramfs-tools/scripts/init-premount/tk1-network-installer <<'EOF'
 #!/bin/sh
@@ -210,8 +243,8 @@ for attempt in 1 2 3 4 5 6 7 8 9 10; do
   [ -b /dev/sda ] && break
   sleep 1
 done
+/bin/tk1-disks
 [ -b /dev/sda ] || rescue_shell "SATA disk /dev/sda was not detected"
-lsblk -o NAME,SIZE,TYPE,FSTYPE,LABEL,MODEL /dev/sda || true
 
 echo
 echo "Choose the target layout:"

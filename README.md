@@ -5,8 +5,8 @@
 This repository builds two experimental Debian 12 (`armhf`) systems for the
 NVIDIA Jetson TK1. Each factory runs on GitHub-hosted Ubuntu runners and
 publishes separate boot media and root filesystem (rootfs) images. U-Boot
-loads the kernel from SD, eMMC or the network. All variants mount the first
-SATA SSD partition (`/dev/sda1`) as `/`.
+loads the kernel from SD, eMMC or the network. Live SD runs entirely from
+the card. The other images use the first SATA partition (`/dev/sda1`) as `/`.
 
 ## Available variants
 
@@ -24,6 +24,7 @@ so the modules on the SSD match the kernel.
 
 | Situation | Preparation | Required on subsequent boots |
 | --- | --- | --- |
+| Run without an SSD | [Persistent Live SD](#persistent-live-sd) with `*-live-sd.img.xz` | SD card only. No swap. |
 | Blank SSD, no USB or network | [Full installer SD](#installing-from-one-sd-card) with `*-installer-full-sd.img.xz` | Same SD card and SSD. Keeps a recovery image by default. |
 | Installation from a USB drive | [USB installer SD](#offline-installation-from-usb) with `*-installer-sd.img.xz` and a FAT32 USB drive with `*-rootfs.ext4.xz` | Same SD card and SSD. Remove USB. |
 | SSD already has a matching rootfs | [Standard SD](#preparing-boot-media) with `*-boot-sd.img.xz` | SD and SSD. No USB installer menu. |
@@ -44,6 +45,7 @@ The same sizing rules apply to **NVIDIA** and **Mainline**. With the default
 
 | Boot method | Required space | Recommended SD card |
 | --- | --- | --- |
+| Live SD (`*-live-sd.img.xz`) | 14,849 MiB by default. Check actual capacity on 16 GB cards. | **32 GB or larger** |
 | Normal boot (`*-boot-sd.img.xz`) | 514 MiB on the whole card | **1 GB or larger** |
 | USB installation (`*-installer-sd.img.xz`) | 514 MiB on the whole card. The USB drive holds the rootfs. | **1 GB or larger** |
 | SD-only installation (`*-installer-full-sd.img.xz`) | 513 MiB plus `TK1RECOVERY`, which varies by variant and release | **4 GB or larger** |
@@ -146,6 +148,7 @@ available as a workflow artifact for 14 days. A normal build produces:
 jetson-tk1-<variant>-debian12-boot-sd.img.xz
 jetson-tk1-<variant>-debian12-installer-sd.img.xz
 jetson-tk1-<variant>-debian12-installer-full-sd.img.xz
+jetson-tk1-<variant>-debian12-live-sd.img.xz
 jetson-tk1-<variant>-debian12-boot.ext2.xz
 jetson-tk1-<variant>-debian12-rootfs.ext4.xz
 jetson-tk1-<variant>-debian12-boot-files.tar.xz
@@ -175,6 +178,7 @@ Choose one boot method. The full SD image already contains the rootfs file.
 | --- | --- |
 | `*-rootfs.ext4.xz` | Copy to USB for offline installation or write to the SATA SSD partition `/dev/sda1`. |
 | `*-installer-sd.img.xz` | SD card with a USB installer menu and normal SATA boot. |
+| `*-live-sd.img.xz` | Persistent Debian on SD with a writable rootfs. No SSD or installer required. |
 | `*-installer-full-sd.img.xz` | Self-contained SD installer, recovery image and normal SATA boot. |
 | `*-boot-sd.img.xz` | Easiest option for a dedicated SD card: write it to the whole card. |
 | `*-boot.ext2.xz` | Write it to an existing dedicated boot partition; it replaces that partition. |
@@ -182,6 +186,62 @@ Choose one boot method. The full SD image already contains the rootfs file.
 | `*-pxe.tar.xz` | TFTP tree with separate normal-boot and SATA rootfs installer menu entries. |
 | `*-manifest.txt` | Build metadata for identification and troubleshooting; do not flash it. |
 | `SHA256SUMS` | Checksums for verifying every generated file. |
+
+### Persistent Live SD
+
+Choose `jetson-tk1-nvidia-debian12-live-sd.img.xz` or
+`jetson-tk1-mainline-debian12-live-sd.img.xz`. Verify SHA256SUMS and check
+the uncompressed size with `xz -l`. **Writing the image erases the entire card.**
+Use an XZ-aware imager, insert the card and boot it through U-Boot.
+
+The first partition holds BOOT (ext2, 512 MiB by default) at `/boot/uboot`.
+The second holds TK1LIVE (ext4), selected by UUID. Debian saves changes
+on the card. First boot grows partition 2 and ext4 to use the remaining space.
+If the kernel needs a reboot to reload the partition table, restart once.
+Live setup leaves SATA and eMMC untouched. It enables no swapfile, swap
+partition or zram. With 2 GB RAM, avoid memory-heavy jobs.
+
+Check that `/` is on SD, the growth service succeeded and swap is empty.
+For SATA diagnostics use `lsblk`, `sudo fdisk -l`, `lsscsi`, `smartctl` or `hdparm`.
+
+```sh
+findmnt /
+lsblk -o NAME,SIZE,TYPE,FSTYPE,LABEL,MOUNTPOINT
+systemctl status tk1-grow-rootfs.service
+swapon --show
+```
+
+#### Copy a running Live SD system to SATA
+
+Both Live images include `tk1-install-to-sata`. Power off before attaching
+the SSD to the SATA port. Boot Live and inspect the target without writing.
+
+```sh
+sudo tk1-install-to-sata --check
+```
+
+Verify the model, serial number and capacity. The command requires one unused
+native SATA disk and skips USB, SD and eMMC. **Confirmation erases every
+partition on the selected SATA disk.** Back up the disk and stop containers,
+databases and other writers. The copy runs on a live filesystem without
+a snapshot. Then run the installer.
+
+```sh
+sudo tk1-install-to-sata
+```
+
+Enter the exact confirmation shown for the device, e.g. `ERASE-SATA /dev/sda`.
+The installer creates GPT and one full-size ext4 partition and copies the
+running system, packages, accounts, SSH keys, settings and user data. It skips
+other mounted filesystems and the contents of `/tmp` and `/run`. It writes a
+fresh SSD `/etc/fstab`. Reapply any custom mounts. If the kernel supports swap
+and at least 6 GiB remains free after copying, the SSD gets a 4 GiB `/swapfile`.
+
+After success, leave the SD card inserted and run `sudo reboot`. U-Boot
+defaults to the SSD by UUID. Select **Debian 12 Live SD** within 3 seconds
+to return to the independent swap-free SD system. Both systems share BOOT.
+Later data changes stay on their respective drives. Verify with `findmnt /`
+and `swapon --show`.
 
 ### Installing from one SD card
 
@@ -225,6 +285,32 @@ flowchart TD
   J -->|No| K["No automatic changes to SD partitions"]
   J -->|Yes| L["Apply the chosen layout"]
 ```
+
+#### If boot stops at `/dev/sda1 does not exist`
+
+Normal boot waits for an installed system and leaves the partition table
+alone. In the initramfs shell, check the selected menu entry and disks.
+
+```sh
+cat /proc/cmdline
+cat /proc/partitions
+dmesg | grep -Ei 'ata[0-9]|ahci|scsi|sd[a-z]'
+```
+
+The initramfs also displays a disk inventory before checking the installer
+target and again on boot failure. Run `tk1-disks` to repeat it or `fdisk -l`
+for partition details. Older images may lack these two commands.
+
+- If SATA reset fails and the SSD is absent, power off and check SSD power,
+  the SATA cable and the drive. A USB drive can also appear as `sda`.
+  The SD partitions `mmcblk1p1` and `mmcblk1p2` belong to the card.
+- If the SSD is present and blank, select **INSTALL from SD - ERASE SATA SSD**
+  on the full installer card. Look for `tk1_sd=nvidia` or `tk1_sd=mainline`
+  in the kernel arguments. The USB installer uses `tk1_usb=` instead.
+  Both offline installers create the first partition after confirmation.
+  The rootfs image already contains ext4. No manual formatting is needed.
+- If the SSD should contain data, **do not confirm erasure**. Check the
+  disk identity and existing partitions before attempting recovery.
 
 #### Two SD layouts after installation
 
@@ -352,10 +438,11 @@ version. It requires an ARM zImage at `/boot/vmlinuz-<version>`,
 `/boot/initrd.img-<version>`, a TK1 DTB and `/lib/modules/<version>`.
 Copying a file to `/boot` alone does not trigger synchronization.
 
-The script writes changed files to an unused directory named `tk1-a`, `tk1-b`
-or `tk1-c` under `/boot/uboot/boot`. It compares the copies before switching
+The script writes changed files to an unused directory from `tk1-a` through
+`tk1-e` under `/boot/uboot/boot`. After migration, Live and SATA can each
+retain a previous kernel. The script compares the copies before switching
 both menus. The original installer files stay on the card. If an update fails
-to boot, select **Previous**. Keep the previous kernel's modules on the SSD.
+to boot, select **Previous**. Keep the previous kernel's modules on the corresponding rootfs.
 This selection applies to one boot and does not roll back Debian.
 
 After manual changes or a skipped update while the card was absent, check
