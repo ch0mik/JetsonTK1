@@ -55,6 +55,7 @@ install -m 0644 "$rootfs/boot/initrd.img-$kernel_version" "$work/boot/boot/initr
 # initramfs rebuild can publish a complete kernel, initrd and DTB together.
 cat /proc/sys/kernel/random/uuid > "$work/boot/boot/tk1-build-id"
 install -m 0644 "$work/boot/boot/tk1-build-id" "$rootfs/boot/tk1-build-id"
+cat /proc/sys/kernel/random/uuid > "$rootfs/boot/tk1-data-uuid"
 install -m 0644 "$zimage" "$rootfs/boot/vmlinuz-$kernel_version"
 install -Dm0644 "$dtb" "$rootfs/boot/dtbs/$kernel_version/tegra124-jetson-tk1.dtb"
 install -Dm0755 "$(dirname "$0")/tk1-sync-boot.sh" "$rootfs/usr/local/sbin/tk1-sync-boot"
@@ -98,7 +99,12 @@ sync
 umount "$boot_mount"
 
 truncate -s "${rootfs_size_mib}M" "$root_image"
-mkfs.ext4 -F -L rootfs -m 0 "$root_image"
+root_features=()
+if [[ $variant == nvidia ]]; then
+  # The L4T 3.10 kernel predates these ext4 features.
+  root_features=(-O ^64bit,^metadata_csum_seed,^metadata_csum,^orphan_file)
+fi
+mkfs.ext4 -F "${root_features[@]}" -L rootfs -m 0 "$root_image"
 mount -o loop "$root_image" "$root_mount"
 rsync -aHAX --numeric-ids "$rootfs/" "$root_mount/"
 sync
@@ -173,6 +179,60 @@ cp "$boot_disk_image" "$installer_disk"
 dd if="$installer_image" of="$installer_disk" bs=1M seek=1 conv=notrunc status=none
 xz -T0 -3 -c "$installer_disk" > "$output/$base-installer-sd.img.xz"
 
+# Reuse the installer partition only after packaging the USB-only image.
+# Keep the original kernel and initrd available for both recovery entries.
+mount -o loop "$installer_image" "$boot_mount"
+sed -i 's/ - USB installer$/ - SD recovery/' "$menu"
+cat > "$work/sd-entry" <<EOF
+LABEL install-sd
+  MENU LABEL INSTALL from SD - ERASE SATA SSD
+  LINUX /boot/zImage
+  INITRD /boot/initrd.img
+  FDT /boot/tegra124-jetson-tk1.dtb
+  APPEND ${kernel_args} tk1_sd=$variant tk1_sha=$rootfs_sha256 tk1_sectors=$rootfs_min_sectors
+
+EOF
+awk -v file="$work/sd-entry" '/^LABEL install-usb/ {while ((getline line < file) > 0) print line} {print}' \
+  "$menu" > "$work/full-menu"
+cp "$work/full-menu" "$menu"
+cp "$menu" "$boot_mount/extlinux/extlinux.conf"
+umount "$boot_mount"
+e2fsck -fn "$installer_image"
+for path in /boot/extlinux/extlinux.conf /extlinux/extlinux.conf; do
+  full_menu=$(debugfs -R "cat $path" "$installer_image")
+  grep -Fx 'DEFAULT primary' <<<"$full_menu" >/dev/null
+  grep -Fx 'LABEL install-usb' <<<"$full_menu" >/dev/null
+  grep -F "tk1_sd=$variant tk1_sha=$rootfs_sha256 tk1_sectors=$rootfs_min_sectors" \
+    <<<"$full_menu" >/dev/null
+done
+
+payload="$work/recovery"
+mkdir "$payload"
+cp "$manifest" "$payload/manifest.txt"
+cp "$output/$base-rootfs.ext4.xz" "$payload/rootfs.ext4.xz"
+printf '%s  rootfs.ext4.xz\n' "$rootfs_sha256" > "$payload/SHA256SUMS"
+payload_mib=$(du -sm --apparent-size "$payload" | cut -f1)
+recovery_mib=$((payload_mib + payload_mib / 20 + 64))
+recovery="$work/recovery.ext4"
+truncate -s "${recovery_mib}M" "$recovery"
+# L4T 3.10 cannot read several newer ext4 features.
+mkfs.ext4 -q -O ^64bit,^metadata_csum_seed,^metadata_csum,^orphan_file -T largefile -m 0 \
+  -L TK1RECOVERY -U "$(cat "$rootfs/boot/tk1-build-id")" -d "$payload" "$recovery"
+e2fsck -fn "$recovery"
+mount -o loop,ro,noload "$recovery" "$root_mount"
+(cd "$root_mount" && sha256sum -c SHA256SUMS)
+umount "$root_mount"
+
+full_disk="$work/$base-installer-full-sd.img"
+start_mib=$((1 + boot_size_mib))
+cp "$boot_disk_image" "$full_disk"
+truncate -s "$((start_mib + recovery_mib))M" "$full_disk"
+parted -s "$full_disk" mkpart primary ext4 "${start_mib}MiB" 100%
+dd if="$installer_image" of="$full_disk" bs=1M seek=1 conv=notrunc status=none
+dd if="$recovery" of="$full_disk" bs=1M seek="$start_mib" conv=notrunc status=none
+parted -ms "$full_disk" unit s print | grep -F "2:$((start_mib * 2048))s:" >/dev/null
+xz -T0 -1 -c "$full_disk" > "$output/$base-installer-full-sd.img.xz"
+
 printf '%s  %s\n' "$rootfs_sha256" "$base-rootfs.ext4.xz" > \
   "$pxe_payload/rootfs.sha256"
 
@@ -234,6 +294,7 @@ cp "$manifest" "$output/$base-manifest.txt"
   "$base-pxe.tar.xz" \
   "$base-boot-sd.img.xz" \
   "$base-installer-sd.img.xz" \
+  "$base-installer-full-sd.img.xz" \
   "$base-boot.ext2.xz" \
   "$base-rootfs.ext4.xz" \
   "$base-manifest.txt" > SHA256SUMS)
