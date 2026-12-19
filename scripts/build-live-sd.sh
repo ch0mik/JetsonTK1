@@ -36,7 +36,25 @@ EOF
 
   live_args="${kernel_args/root=\/dev\/sda1/root=UUID=$root_uuid} tk1_live=1 noresume systemd.gpt_auto=0"
   menu="$work/boot/boot/extlinux/extlinux.conf"
-  sed -i -e "s|^  APPEND .*|  APPEND $live_args|" -e '/^MENU TITLE /s/$/ - Live SD/' "$menu"
+  cat > "$menu" <<EOF
+DEFAULT live
+TIMEOUT 100
+MENU TITLE Jetson TK1 $variant - Live SD
+
+LABEL live
+  MENU LABEL Debian 12 Live SD ($kernel_version)
+  LINUX /boot/zImage
+  INITRD /boot/initrd.img
+  FDT /boot/tegra124-jetson-tk1.dtb
+  APPEND $live_args
+
+LABEL rescue
+  MENU LABEL Live SD - diagnostic shell before run-init
+  LINUX /boot/zImage
+  INITRD /boot/initrd.img
+  FDT /boot/tegra124-jetson-tk1.dtb
+  APPEND $live_args break=bottom
+EOF
   cp "$menu" "$work/boot/extlinux/extlinux.conf"
   sed -i "s|^root_device=.*|root_device=UUID=$root_uuid|" "$work/boot/manifest.txt"
   live_boot="$work/live.ext2"

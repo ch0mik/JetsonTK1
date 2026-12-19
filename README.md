@@ -180,7 +180,7 @@ Choose one boot method. The full SD image already contains the rootfs file.
 | `*-installer-sd.img.xz` | SD card with a USB installer menu and normal SATA boot. |
 | `*-live-sd.img.xz` | Persistent Debian on SD with a writable rootfs. No SSD or installer required. |
 | `*-installer-full-sd.img.xz` | Self-contained SD installer, recovery image and normal SATA boot. |
-| `*-boot-sd.img.xz` | Easiest option for a dedicated SD card: write it to the whole card. |
+| `*-boot-sd.img.xz` | Boot files on SD; root filesystem stays on SATA at `/dev/sda1`. Requires the SSD. Write to the whole card. |
 | `*-boot.ext2.xz` | Write it to an existing dedicated boot partition; it replaces that partition. |
 | `*-boot-files.tar.xz` | Non-destructive alternative: extract the boot files onto an already formatted boot partition. |
 | `*-pxe.tar.xz` | TFTP tree with separate normal-boot and SATA rootfs installer menu entries. |
@@ -211,6 +211,12 @@ systemctl status tk1-grow-rootfs.service
 swapon --show
 ```
 
+On a freshly written card U-Boot defaults to **Debian 12 Live SD** after 10 seconds.
+If HDMI shows no menu, use the serial console (115200 8N1).
+For a panic at `run-init`, select **Live SD - diagnostic shell before run-init**.
+Check `cat /proc/cmdline`, `cat /proc/mounts` and `ls -l /root/sbin/init`.
+Type `exit` to resume boot.
+
 #### Copy a running Live SD system to SATA
 
 Both Live images include `tk1-install-to-sata`. Power off before attaching
@@ -237,9 +243,13 @@ other mounted filesystems and the contents of `/tmp` and `/run`. It writes a
 fresh SSD `/etc/fstab`. Reapply any custom mounts. If the kernel supports swap
 and at least 6 GiB remains free after copying, the SSD gets a 4 GiB `/swapfile`.
 
-After success, leave the SD card inserted and run `sudo reboot`. U-Boot
-defaults to the SSD by UUID. Select **Debian 12 Live SD** within 3 seconds
-to return to the independent swap-free SD system. Both systems share BOOT.
+After success, leave the SD card inserted and run `sudo reboot`.
+After migration **Debian 12 SATA** is the default. The initramfs waits up to
+10 seconds for the installed SSD UUID. If it is absent, Live SD boots without swap.
+Select **Debian 12 Live SD** within 10 seconds to force SD boot with the SSD
+connected, if the SSD is detected but fails to boot, or if the kernel versions
+differ. Automatic fallback uses the SATA entry's kernel and initramfs.
+Both systems share BOOT.
 Later data changes stay on their respective drives. Verify with `findmnt /`
 and `swapon --show`.
 

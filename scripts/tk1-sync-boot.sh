@@ -23,7 +23,12 @@ device=$(findmnt -rn -M "$card" -o SOURCE) || skip "BOOT is not mounted"
 exec 9>/run/tk1-sync-boot.lock
 flock 9
 cmp -s "$menu" "$alternate" || skip "extlinux menus differ, inspect both before updating"
-grep -qx 'DEFAULT primary' "$menu" || skip "custom default entry"
+default_entry=$(awk '$1=="DEFAULT" {print $2}' "$menu")
+case "$default_entry" in
+  primary) ;;
+  live) [[ -f /etc/tk1-live-uuid || -f /etc/tk1-sata-uuid ]] || skip "unexpected Live default" ;;
+  *) skip "custom default entry" ;;
+esac
 for dir in "$boot" "$boot/extlinux" "$card/extlinux"; do
   [[ ! -L "$dir" ]] || skip "unexpected link in boot path"
 done
@@ -48,7 +53,8 @@ awk -v label="$entry" -v root="root=$expected_root" '
 ' "$menu" || skip "unexpected root for $entry"
 
 publish_menu() (
-  [[ $1 == 'DEFAULT primary'* && $1 == *'LABEL primary'* && $1 == *"root=$expected_root "* ]]
+  [[ $1 == "DEFAULT $default_entry"$'\n'* && $1 == *$'\n'"LABEL $default_entry"$'\n'* &&
+     $1 == *"root=$expected_root "* ]]
   local first second
   first=$(mktemp "$menu.XXXXXX")
   second=$(mktemp "$alternate.XXXXXX") || { rm -f "$first"; return 1; }
@@ -143,6 +149,9 @@ updated=$(awk -v slot="$slot" -v version="$version" -v label="$entry" -v backup=
     else next
     if ($1=="MENU" && $2=="LABEL")
       $0="  MENU LABEL Debian 12 " (label=="live" ? "Live SD " : ($4=="12" && $5=="SATA" ? "SATA " : "")) "(" version ")"
+  }
+  # Live diagnostics must follow the Live kernel, even after SATA migration.
+  entry==label || (label=="live" && entry=="rescue") {
     if ($1=="LINUX" || $1=="INITRD" || $1=="FDT")
       sub(/\/boot\/(tk1-[abcde]\/)?/, "/boot/" slot "/")
   }

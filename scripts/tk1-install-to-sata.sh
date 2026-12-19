@@ -29,7 +29,7 @@ check_live() {
     stop "expected Live root and BOOT on the same SD card"
   cmp -s /boot/tk1-build-id "$card/boot/tk1-build-id" || stop "BOOT build mismatch"
   cmp -s "$menu" "$alternate" || stop "BOOT menus differ"
-  grep -qx 'DEFAULT primary' "$menu" || stop "custom boot menu"
+  grep -Eq '^DEFAULT (primary|live)$' "$menu" || stop "custom boot menu"
   findmnt -rn -M "$card" -O rw >/dev/null || stop "BOOT is read-only"
 }
 
@@ -77,14 +77,17 @@ make_menu() {
     }
     END {
       if (roots!=1 || flags!=1 || !linux || !initrd || !dtb) exit 1
-      print "DEFAULT primary\nTIMEOUT 30\nMENU TITLE Jetson TK1 - SATA / Live SD\n"
+      print "DEFAULT primary\nTIMEOUT 100\nMENU TITLE Jetson TK1 - SATA / Live SD\n"
       files="  LINUX " linux "\n  INITRD " initrd "\n  FDT " dtb
       print "LABEL primary\n  MENU LABEL Debian 12 SATA (" version ")"
       print files
-      print "  APPEND root=UUID=" sata args
+      print "  APPEND root=UUID=" sata " tk1_fallback=" live args
       print "\nLABEL live\n  MENU LABEL Debian 12 Live SD (" version ")"
       print files
       print original
+      print "\nLABEL rescue\n  MENU LABEL Live SD - diagnostic shell before run-init"
+      print files
+      print original " break=bottom"
     }
   ' "$menu"
 }
@@ -188,4 +191,4 @@ for path in "$menu" "$alternate"; do
   mv -fT "$tmp" "$path"
   sync -f "$card"
 done
-echo "Installed on $part. Leave SD inserted and reboot. Choose Live SD in U-Boot to return."
+echo "Installed on $part. Leave SD inserted. SATA boots by default, with Live SD fallback if the SSD is missing."

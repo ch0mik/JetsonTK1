@@ -181,7 +181,7 @@ Wybierz jedną metodę rozruchu. Pełny obraz SD zawiera już plik rootfs.
 | `*-installer-sd.img.xz` | Karta SD z menu instalacji z USB i zwykłym startem z SATA. |
 | `*-live-sd.img.xz` | Pełny Debian z trwałym zapisem na SD. Działa bez SSD i instalatora. |
 | `*-installer-full-sd.img.xz` | Samowystarczalny instalator SD, kopia do odzyskiwania systemu i rozruch z SATA. |
-| `*-boot-sd.img.xz` | Najprostsza opcja dla dedykowanej karty SD: zapisz na całym urządzeniu. |
+| `*-boot-sd.img.xz` | Pliki startowe na SD, ale główny system plików pozostaje na SATA (`/dev/sda1`). Wymaga SSD. Zapisz na całym urządzeniu. |
 | `*-boot.ext2.xz` | Zapisz na istniejącej dedykowanej partycji boot; jej zawartość zostanie zastąpiona. |
 | `*-boot-files.tar.xz` | Alternatywa bez formatowania: rozpakuj pliki na przygotowanej partycji boot. |
 | `*-pxe.tar.xz` | Drzewo TFTP z osobnym menu zwykłego startu i instalacji rootfs na SATA. |
@@ -213,6 +213,12 @@ systemctl status tk1-grow-rootfs.service
 swapon --show
 ```
 
+Na świeżo nagranej karcie U-Boot uruchamia **Debian 12 Live SD** po 10 sekundach.
+Jeśli menu nie pojawia się na HDMI, użyj konsoli szeregowej (115200 8N1).
+W razie paniki przy `run-init` wybierz **Live SD - diagnostic shell before run-init**.
+Sprawdź `cat /proc/cmdline`, `cat /proc/mounts` i `ls -l /root/sbin/init`.
+Polecenie `exit` wznawia start.
+
 #### Przeniesienie działającego Live SD na SATA
 
 Oba obrazy Live zawierają `tk1-install-to-sata`. Podłącz SSD do portu
@@ -241,8 +247,12 @@ Przy obsłudze swapu w kernelu i co najmniej 6 GiB wolnego miejsca po skopiowani
 systemu powstaje plik `/swapfile` o rozmiarze 4 GiB wyłącznie na SSD.
 
 Po komunikacie o sukcesie pozostaw SD w slocie i wykonaj `sudo reboot`.
-U-Boot domyślnie uruchomi system z SSD po UUID. Wybierz **Debian 12 Live SD**
-w ciągu 3 sekund, aby wrócić do niezależnego systemu na SD bez swapu.
+Po migracji domyślny wpis to **Debian 12 SATA**. Initramfs czeka do 10 sekund
+na UUID zainstalowanego SSD. Jeśli go nie wykryje, uruchamia Live SD bez swapu.
+Aby wymusić start z karty przy podłączonym SSD, wybierz **Debian 12 Live SD**
+w ciągu 10 sekund. Wybierz ten wpis również wtedy, gdy SSD jest widoczny,
+ale system na nim nie działa, albo gdy wersje kernela na SD i SSD się różnią.
+Automatyczny powrót na SD używa kernela i initramfs z wpisu SATA.
 Oba systemy używają tej samej partycji BOOT. Późniejsze zmiany danych
 na SSD i SD nie są synchronizowane. Sprawdź `findmnt /` i `swapon --show`.
 
