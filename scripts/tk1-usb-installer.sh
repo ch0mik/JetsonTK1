@@ -108,6 +108,7 @@ resize2fs "$part" || fail "cannot expand rootfs"
 # This layout uses only /swapfile on the SSD. Ignore swap labels on other disks.
 busybox mount -t ext4 "$part" /media/ssd || fail "cannot mount installed rootfs"
 busybox sed -i '/^LABEL=swap /d' /media/ssd/etc/fstab || fail "cannot configure swap"
+busybox touch /media/ssd/boot/tk1-usb-installed || fail "cannot record USB installation"
 busybox umount /media/ssd || fail "SSD unmount failed"
 sync
 echo "Installed on $part. Remove the USB drive, leave the SD card inserted."

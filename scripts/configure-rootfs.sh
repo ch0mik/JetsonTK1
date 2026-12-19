@@ -339,6 +339,21 @@ LABEL=swap none swap sw,nofail,x-systemd.device-timeout=5s 0 0
 EOF
 mkdir -p /boot/uboot
 
+cat > /etc/systemd/system/tk1-boot-menu.service <<'EOF'
+[Unit]
+Description=Shorten the TK1 installer menu timeout after USB installation
+After=local-fs.target
+ConditionPathExists=/boot/tk1-usb-installed
+ConditionPathIsMountPoint=/boot/uboot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/tk1-sync-boot --installed
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
 cat > /etc/sysctl.d/90-jetson-tk1-swap.conf <<'EOF'
 # Prefer RAM; use the SSD swap only under memory pressure.
 vm.swappiness=10
@@ -579,6 +594,7 @@ test -f /lib/systemd/system/systemd-resolved.service
 systemctl enable systemd-networkd.service systemd-resolved.service
 systemctl enable ssh.service docker.service serial-getty@ttyS0.service
 systemctl enable fstrim.timer tk1-grow-rootfs.service tk1-setup-swap.service
+systemctl enable tk1-boot-menu.service
 systemctl set-default multi-user.target
 
 rm -f /usr/sbin/policy-rc.d

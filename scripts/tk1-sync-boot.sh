@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# Called by initramfs-tools with VERSION INITRD, or by tk1-boot-menu.service.
+set -Eeuo pipefail
+
+skip() {
+  echo "tk1-sync-boot: $*" >&2
+  exit 0
+}
+
+card=/boot/uboot
+boot=$card/boot
+menu=$boot/extlinux/extlinux.conf
+alternate=$card/extlinux/extlinux.conf
+device=$(findmnt -rn -M "$card" -o SOURCE) || skip "BOOT is not mounted"
+[[ $device =~ ^/dev/(mmcblk[0-9]+)p[0-9]+$ ]] || skip "BOOT is not on MMC"
+[[ $(cat "/sys/block/${BASH_REMATCH[1]}/device/type") == SD ]] || skip "not an SD card"
+[[ -s /boot/tk1-build-id ]] && cmp -s /boot/tk1-build-id "$boot/tk1-build-id" ||
+  skip "SD card and rootfs are from different builds"
+
+exec 9>/run/tk1-sync-boot.lock
+flock 9
+cmp -s "$menu" "$alternate" || skip "extlinux menus differ, inspect both before updating"
+grep -qx 'DEFAULT primary' "$menu" || skip "custom default entry"
+for dir in "$boot" "$boot/extlinux" "$card/extlinux"; do
+  [[ ! -L "$dir" ]] || skip "unexpected link in boot path"
+done
+
+publish_menu() (
+  [[ $1 == 'DEFAULT primary'* && $1 == *'LABEL primary'* && $1 == *'root=/dev/sda1'* ]]
+  local first second
+  first=$(mktemp "$menu.XXXXXX")
+  second=$(mktemp "$alternate.XXXXXX") || { rm -f "$first"; return 1; }
+  trap 'rm -f -- "$first" "$second"' EXIT
+  printf '%s\n' "$1" > "$first"
+  chmod 0644 "$first"
+  cp -p "$first" "$second"
+  sync -f "$card"
+  mv -fT "$first" "$menu"
+  mv -fT "$second" "$alternate"
+  sync -f "$card"
+  trap - EXIT
+)
+
+if [[ ${1:-} == --installed ]]; then
+  if grep -qx 'LABEL install-usb' "$menu" && grep -qx 'TIMEOUT 100' "$menu"; then
+    updated=$(sed 's/^TIMEOUT 100$/TIMEOUT 30/' "$menu")
+    publish_menu "$updated"
+  fi
+  exit 0
+fi
+
+version=${1:-$(uname -r)}
+[[ $version =~ ^[a-zA-Z0-9][a-zA-Z0-9._+-]*$ ]] || skip "invalid kernel version"
+# update-initramfs -k all may process an older ABI after the newest one.
+if [[ $# -ge 2 ]]; then
+  primary=$(awk '/^LABEL / {p=($2=="primary")} p && /MENU LABEL Debian 12/ {print $NF}' "$menu")
+  primary=${primary%?}
+  primary=${primary#(}
+  if [[ -n "$primary" ]] && dpkg --compare-versions "$version" lt "$primary"; then
+    skip "keeping newer primary kernel $primary"
+  fi
+fi
+kernel=/boot/vmlinuz-$version
+initrd=/boot/initrd.img-$version
+dtb=tegra124-jetson-tk1.dtb
+tree=/boot/dtbs/$version/$dtb
+for candidate in "/usr/lib/linux-image-$version/"{nvidia/,}"$dtb"; do
+  [[ -s "$tree" ]] || tree=$candidate
+done
+[[ -s $kernel && -s $initrd && -s $tree && -d /lib/modules/$version ]] ||
+  skip "missing kernel, initramfs, DTB or modules for $version"
+# U-Boot on TK1 expects an ARM zImage and a flattened device tree.
+[[ $(od -An -tx1 -j36 -N4 "$kernel" | tr -d ' ') == 18286f01 ]] || skip "invalid ARM zImage"
+[[ $(od -An -tx1 -N4 "$tree" | tr -d ' ') == d00dfeed ]] || skip "invalid DTB"
+
+current=$(awk '/^LABEL / {p=($2=="primary")} p && $1=="LINUX" {print $2}' "$menu")
+[[ $current =~ ^/boot/(tk1-[abc]/)?zImage$ ]] || skip "unknown primary kernel path"
+active=$card${current%/*}
+if cmp -s "$kernel" "$active/zImage" && cmp -s "$initrd" "$active/initrd.img" &&
+   cmp -s "$tree" "$active/$dtb"; then
+  exit 0
+fi
+
+# Never overwrite files referenced by either boot entry. Keep the factory
+# files at /boot intact for the USB installer and rescue shell.
+target=
+for slot in tk1-a tk1-b tk1-c; do
+  if ! grep -Fq "/boot/$slot/" "$menu"; then
+    target=$boot/$slot
+    break
+  fi
+done
+[[ -n ${target:-} && ! -L $target ]] || skip "no unused boot directory"
+mkdir -p "$target"
+install -m 0644 "$kernel" "$target/zImage"
+install -m 0644 "$initrd" "$target/initrd.img"
+install -m 0644 "$tree" "$target/$dtb"
+cmp "$kernel" "$target/zImage"
+cmp "$initrd" "$target/initrd.img"
+cmp "$tree" "$target/$dtb"
+
+updated=$(awk -v slot="$slot" -v version="$version" '
+  /^LABEL / {entry=$2}
+  entry=="previous" {next}
+  entry=="primary" {
+    old=$0
+    sub(/^LABEL primary$/, "LABEL previous", old)
+    sub(/MENU LABEL /, "MENU LABEL Previous - ", old)
+    if (NF) previous=previous old "\n"
+    else next
+    if ($1=="MENU" && $2=="LABEL") $0="  MENU LABEL Debian 12 (" version ")"
+    if ($1=="LINUX" || $1=="INITRD" || $1=="FDT")
+      sub(/\/boot\/(tk1-[abc]\/)?/, "/boot/" slot "/")
+  }
+  {print}
+  END {print ""; printf "%s", previous}
+' "$menu")
+publish_menu "$updated"
+echo "tk1-sync-boot: published $version in $slot"

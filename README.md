@@ -193,17 +193,19 @@ the USB file even when filenames stay the same between releases.
 ### What stays on the SD card after installation?
 
 **Leave the installer card in the Jetson.** When prompted, unplug USB and
-press Enter. Installation leaves the SD card and U-Boot on eMMC unchanged.
-There is no need to flash `*-boot-sd.img.xz` afterwards. U-Boot keeps the
-same menu on subsequent boots.
+press Enter. There is no need to flash `*-boot-sd.img.xz` afterwards. U-Boot
+on eMMC stays unchanged. The menu waits 10 seconds on the first restart.
+Once Debian mounts the matching card, `tk1-boot-menu.service` shortens the
+timeout to 3 seconds for subsequent boots.
 
 | Installer SD menu entry | Action |
 | --- | --- |
-| `Debian 12` | Default after 10 seconds. Loads the kernel, initramfs and DTB from SD and starts Debian on the SSD. |
+| `Debian 12` | Default entry. Loads the kernel, initramfs and DTB from SD and starts Debian on the SSD. |
+| `Previous - Debian 12` | After an update, boots the previous set of boot files with the same system on the SSD. |
 | `INSTALL from USB - ERASE SATA SSD` | Reinstallation requires the USB drive, a matching checksum and the `ERASE-SATA` confirmation. |
 | `Rescue shell` | Opens an initramfs shell before mounting the root filesystem. |
 
-Both SD images have a 128 MiB ext2 partition labelled `BOOT` by default.
+Both SD images have a 512 MiB ext2 partition labelled `BOOT` by default.
 U-Boot resolves paths relative to this partition. In Debian, `/boot` belongs
 to the SSD and the SD partition mounts **at `/boot/uboot`**.
 
@@ -211,7 +213,7 @@ to the SSD and the SD partition mounts **at `/boot/uboot`**.
 | --- | --- |
 | `/`, `/boot`, `/lib/modules` | SSD, operating system and kernel modules |
 | `/swapfile` | SSD, 4 GiB file if at least 6 GiB is free and the kernel supports swap |
-| `/boot/uboot/boot/zImage`, `/boot/uboot/boot/initrd.img` | SD, kernel and initramfs loaded by U-Boot |
+| `/boot/uboot/boot/zImage`, `/boot/uboot/boot/initrd.img` | SD, original kernel and initramfs for installation and rescue |
 | `/boot/uboot/boot/tegra124-jetson-tk1.dtb` | SD, device tree |
 | `/boot/uboot/boot/extlinux/extlinux.conf` and `/boot/uboot/extlinux/extlinux.conf` | SD, menu copies for both U-Boot search paths |
 
@@ -226,8 +228,33 @@ swapon --show
 
 The `nofail` option in `fstab` lets Debian continue if mounting the SD card
 fails. U-Boot still needs the card earlier to load the kernel.
-**Updating files in `/boot` on the SSD does not synchronize them to SD.**
-Verify that `/boot/uboot` is mounted before changing files on the card.
+
+### Updating the kernel and booting the previous version
+
+Debian runs `tk1-sync-boot` after rebuilding the initramfs. On both SD images
+the script checks the build ID, matching menu copies and files for the kernel
+version. It requires an ARM zImage at `/boot/vmlinuz-<version>`,
+`/boot/initrd.img-<version>`, a TK1 DTB and `/lib/modules/<version>`.
+Copying a file to `/boot` alone does not trigger synchronization.
+
+The script writes changed files to an unused directory named `tk1-a`, `tk1-b`
+or `tk1-c` under `/boot/uboot/boot`. It compares the copies before switching
+both menus. The original installer files stay on the card. If an update fails
+to boot, select **Previous**. Keep the previous kernel's modules on the SSD.
+This selection applies to one boot and does not roll back Debian.
+
+After manual changes or a skipped update while the card was absent, check
+the mount and specify which kernel version to make the default.
+
+```bash
+findmnt --mountpoint /boot/uboot
+ls /lib/modules
+sudo tk1-sync-boot "$(uname -r)"  # example for the currently running kernel
+```
+
+The script skips eMMC, cardless PXE and cards from other builds. Existing
+128 MiB cards do not grow automatically. To use these features, prepare
+the card and rootfs from the same new release.
 
 ### Building locally
 
@@ -379,7 +406,7 @@ xzcat jetson-tk1-mainline-debian12-boot-sd.img.xz | \
 sync
 ```
 
-This creates an MBR and a 128 MiB ext2 partition labelled `BOOT`. For an
+This creates an MBR and a 512 MiB ext2 partition labelled `BOOT`. For an
 existing SD/eMMC layout, do **not** overwrite the whole device. Write
 `boot.ext2.xz` only to a suitably sized boot partition, or extract
 `boot-files.tar.xz` into its mounted filesystem:

@@ -195,17 +195,19 @@ musi odpowiadać plikowi na USB, nawet jeśli nazwy w kolejnych wydaniach są ta
 ### Co zostaje na karcie po instalacji?
 
 **Zostaw kartę instalacyjną w Jetsonie.** Po komunikacie o zakończeniu
-odłącz USB i naciśnij Enter. Instalator nie zmienia karty ani U-Boot w eMMC.
-Nie musisz nagrywać `*-boot-sd.img.xz` po instalacji. Przy kolejnych
-uruchomieniach U-Boot nadal pokazuje to samo menu.
+odłącz USB i naciśnij Enter. Nie musisz nagrywać `*-boot-sd.img.xz` po
+instalacji. U-Boot w eMMC pozostaje bez zmian. Przy pierwszym restarcie
+menu czeka 10 sekund. Po zamontowaniu zgodnej karty w Debianie usługa
+`tk1-boot-menu.service` skraca ten czas do 3 sekund przy kolejnych startach.
 
 | Pozycja menu karty instalacyjnej | Działanie |
 | --- | --- |
-| `Debian 12` | Opcja domyślna po 10 sekundach. Ładuje kernel, initramfs i DTB z karty, a następnie uruchamia system z SSD. |
+| `Debian 12` | Opcja domyślna. Ładuje kernel, initramfs i DTB z karty, a następnie uruchamia system z SSD. |
+| `Previous - Debian 12` | Po aktualizacji uruchamia poprzedni zestaw plików rozruchowych z tym samym systemem na SSD. |
 | `INSTALL from USB - ERASE SATA SSD` | Ponowna instalacja wymaga pendrive’a, zgodnej sumy i potwierdzenia `ERASE-SATA`. |
 | `Rescue shell` | Otwiera konsolę initramfs przed zamontowaniem głównego systemu plików. |
 
-Obie karty SD mają domyślnie partycję ext2 `BOOT` o rozmiarze 128 MiB.
+Obie karty SD mają domyślnie partycję ext2 `BOOT` o rozmiarze 512 MiB.
 U-Boot odczytuje ścieżki względem tej partycji. Po uruchomieniu Debiana
 katalog `/boot` należy do SSD, a karta jest montowana **pod `/boot/uboot`**.
 
@@ -213,7 +215,7 @@ katalog `/boot` należy do SSD, a karta jest montowana **pod `/boot/uboot`**.
 | --- | --- |
 | `/`, `/boot`, `/lib/modules` | SSD, system i moduły kernela |
 | `/swapfile` | SSD, plik 4 GiB przy co najmniej 6 GiB wolnego miejsca i obsłudze swapu |
-| `/boot/uboot/boot/zImage`, `/boot/uboot/boot/initrd.img` | SD, kernel i initramfs ładowane przez U-Boot |
+| `/boot/uboot/boot/zImage`, `/boot/uboot/boot/initrd.img` | SD, oryginalny kernel i initramfs instalatora i konsoli ratunkowej |
 | `/boot/uboot/boot/tegra124-jetson-tk1.dtb` | SD, opis sprzętu |
 | `/boot/uboot/boot/extlinux/extlinux.conf` i `/boot/uboot/extlinux/extlinux.conf` | SD, dwie kopie menu dla różnych ścieżek wyszukiwania U-Boot |
 
@@ -228,8 +230,33 @@ swapon --show
 
 Wpis `nofail` w `fstab` pozwala Debianowi kontynuować start, jeśli montowanie
 karty się nie uda. U-Boot nadal potrzebuje jej wcześniej do odczytania kernela.
-**Aktualizacja plików w `/boot` na SSD nie synchronizuje ich z kartą.**
-Przed zmianą plików na SD sprawdź, czy `/boot/uboot` jest zamontowany.
+
+### Aktualizacja kernela i powrót do poprzedniej wersji
+
+Po przebudowie initramfs Debian uruchamia `tk1-sync-boot`. Na obu typach kart
+SD skrypt sprawdza identyfikator buildu, zgodność obu kopii menu i dostępność
+plików dla danej wersji kernela. Wymaga obrazu ARM zImage w `/boot/vmlinuz-<wersja>`,
+`/boot/initrd.img-<wersja>`, DTB dla TK1 i katalogu `/lib/modules/<wersja>`.
+Samo skopiowanie pliku do `/boot` nie uruchamia synchronizacji.
+
+Skrypt zapisuje zmieniony zestaw w wolnym katalogu `tk1-a`, `tk1-b` lub
+`tk1-c` w `/boot/uboot/boot`. Po porównaniu kopii zmienia obie wersje menu.
+Oryginalne pliki instalatora pozostają na karcie. Jeśli system przestanie
+startować, wybierz **Previous**. Zachowaj moduły poprzedniego kernela na
+SSD. Ten wybór dotyczy jednego rozruchu i nie cofa zmian w Debianie.
+
+Po ręcznej zmianie plików lub pominięciu aktualizacji z powodu braku karty
+sprawdź montowanie i podaj wersję kernela, którą chcesz ustawić jako domyślną.
+
+```bash
+findmnt --mountpoint /boot/uboot
+ls /lib/modules
+sudo tk1-sync-boot "$(uname -r)"  # przykład dla aktualnie uruchomionego kernela
+```
+
+Skrypt pomija eMMC, PXE bez karty oraz karty z innego buildu. Starsze karty
+128 MiB nie są automatycznie powiększane. Aby korzystać z nowych funkcji,
+przygotuj kartę i rootfs z tego samego nowego wydania.
 
 ### Budowanie lokalne
 
@@ -378,7 +405,7 @@ xzcat jetson-tk1-mainline-debian12-boot-sd.img.xz | \
 sync
 ```
 
-Powstanie MBR i partycja ext2 128 MiB z etykietą `BOOT`. Dla istniejącego
+Powstanie MBR i partycja ext2 512 MiB z etykietą `BOOT`. Dla istniejącego
 układu SD/eMMC **nie nadpisuj całego urządzenia**. Zapisz `boot.ext2.xz` na
 odpowiedniej partycji boot albo rozpakuj `boot-files.tar.xz`:
 

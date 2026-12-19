@@ -13,7 +13,7 @@ dtb=$(readlink -f "${4:?}")
 kernel_version=${5:?}
 output=$(readlink -m "${6:?}")
 rootfs_size_mib=${ROOTFS_SIZE_MIB:-14336}
-boot_size_mib=${BOOT_SIZE_MIB:-128}
+boot_size_mib=${BOOT_SIZE_MIB:-512}
 [[ "$rootfs_size_mib" =~ ^[0-9]+$ ]] || { echo "ROOTFS_SIZE_MIB must be numeric" >&2; exit 1; }
 [[ "$boot_size_mib" =~ ^[0-9]+$ ]] || { echo "BOOT_SIZE_MIB must be numeric" >&2; exit 1; }
 (( rootfs_size_mib >= 14336 )) || { echo "ROOTFS_SIZE_MIB must be at least 14336" >&2; exit 1; }
@@ -51,6 +51,15 @@ fi
 install -m 0644 "$zimage" "$work/boot/boot/zImage"
 install -m 0644 "$dtb" "$work/boot/boot/tegra124-jetson-tk1.dtb"
 install -m 0644 "$rootfs/boot/initrd.img-$kernel_version" "$work/boot/boot/initrd.img"
+# Pair the SD card with this rootfs. Keep versioned sources on the SSD so an
+# initramfs rebuild can publish a complete kernel, initrd and DTB together.
+cat /proc/sys/kernel/random/uuid > "$work/boot/boot/tk1-build-id"
+install -m 0644 "$work/boot/boot/tk1-build-id" "$rootfs/boot/tk1-build-id"
+install -m 0644 "$zimage" "$rootfs/boot/vmlinuz-$kernel_version"
+install -Dm0644 "$dtb" "$rootfs/boot/dtbs/$kernel_version/tegra124-jetson-tk1.dtb"
+install -Dm0755 "$(dirname "$0")/tk1-sync-boot.sh" "$rootfs/usr/local/sbin/tk1-sync-boot"
+install -d "$rootfs/etc/initramfs/post-update.d"
+ln -sfn /usr/local/sbin/tk1-sync-boot "$rootfs/etc/initramfs/post-update.d/tk1-sync-boot"
 
 if [[ "$variant" == nvidia ]]; then
   kernel_args='console=ttyS0,115200n8 console=tty1 no_console_suspend=1 lp0_vec=2064@0xf46ff000 mem=2015M@2048M memtype=255 ddr_die=2048M@2048M section=256M pmuboard=0x0177:0x0000:0x02:0x43:0x00 tsec=32M@3913M otf_key=c75e5bb91eb3bd947560357b64422f85 usbcore.old_scheme_first=1 core_edp_mv=1150 core_edp_ma=4000 tegraid=40.1.1.0.0 debug_uartport=lsport,3 power_supply=Adapter audio_codec=rt5640 modem_id=0 android.kerneltype=normal fbcon=map:1 commchip_id=0 usb_port_owner_info=0 lane_owner_info=6 emc_max_dvfs=0 touch_id=0@0 board_info=0x0177:0x0000:0x02:0x43:0x00 net.ifnames=0 root=/dev/sda1 rootwait rw'
