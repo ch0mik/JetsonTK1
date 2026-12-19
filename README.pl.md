@@ -92,7 +92,7 @@ W zakładce **Actions** wybierz ręcznie uruchamiany workflow:
 
 - **Jetson TK1 OS Factory - NVIDIA L4T** — L4T 21.8 i CUDA 6.5.
 - **Jetson TK1 OS Factory - Mainline** — wybrany kernel 6.12.x; domyślnie
-  `6.12.95`.
+  `6.12.123`.
 
 Parametry określają początkowy rozmiar systemu plików root, opcjonalny tag Release i publikację
 GitHub Release. Bez publikacji wyniki są dostępne jako artefakt workflow przez
@@ -150,7 +150,7 @@ workflow GitHub Actions. Wymagane są `sudo`, dostęp do Internetu, obsługa
 mountów loop i około 25 GiB wolnego miejsca.
 
 ```bash
-# Linux 6.12.95 + Nouveau
+# Linux 6.12.123 + Nouveau
 bash ./scripts/build-local.sh mainline
 
 # NVIDIA L4T 21.8 + CUDA 6.5
@@ -162,7 +162,7 @@ Parametry można zmienić, na przykład:
 
 ```bash
 bash ./scripts/build-local.sh mainline \
-  --kernel-version 6.12.95 \
+  --kernel-version 6.12.123 \
   --rootfs-size-mib 14336 \
   --jobs 8 \
   --keep-work

@@ -10,7 +10,7 @@ Usage:
   bash ./scripts/build-local.sh nvidia [options]
 
 Options:
-  --kernel-version VERSION  Mainline kernel version (default: 6.12.95)
+  --kernel-version VERSION  Mainline kernel version (default: 6.12.123)
   --rootfs-size-mib SIZE     Rootfs image size in MiB (default: 14336)
   --jobs COUNT               Parallel kernel build jobs (default: nproc)
   --output DIRECTORY         Artifact directory (default: release/VARIANT)
@@ -52,7 +52,7 @@ case "$variant" in
   *) usage >&2; die "first argument must be mainline or nvidia" ;;
 esac
 
-kernel_version=6.12.95
+kernel_version=6.12.123
 rootfs_size_mib=14336
 jobs=$(nproc 2>/dev/null || echo 1)
 output=
@@ -185,7 +185,7 @@ if [[ "$variant" == mainline ]]; then
   curl --fail --location --retry 5 --retry-all-errors --connect-timeout 30 \
     --remote-name "$base_url/$archive"
   curl --fail --location --retry 5 --retry-all-errors --connect-timeout 30 \
-    --output sha256sums.asc "$base_url/sha256sums.asc"
+    --output sha256sums.asc "$base_url/sha256sums.asc?version=$kernel_version"
   grep "  $archive$" sha256sums.asc | sha256sum --check --strict
   tar -xf "$archive"
 

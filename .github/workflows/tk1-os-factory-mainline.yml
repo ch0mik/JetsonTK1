@@ -6,7 +6,7 @@ on:
       kernel_version:
         description: Mainline LTS kernel version
         required: true
-        default: 6.12.95
+        default: 6.12.123
         type: string
       rootfs_size_mib:
         description: Initial ext4 rootfs size in MiB (minimum 14336; grows on first boot)
@@ -68,7 +68,7 @@ jobs:
           archive="linux-${KERNEL_VERSION}.tar.xz"
           curl --fail --location --retry 3 --remote-name "$base_url/$archive"
           curl --fail --location --retry 3 --output sha256sums.asc \
-            "$base_url/sha256sums.asc"
+            "$base_url/sha256sums.asc?version=$KERNEL_VERSION"
           grep "  $archive$" sha256sums.asc | sha256sum --check --strict
           tar -xf "$archive"
 

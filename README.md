@@ -92,7 +92,7 @@ Open **Actions** and select one of the manually dispatched workflows:
 
 - **Jetson TK1 OS Factory - NVIDIA L4T** builds L4T 21.8 and CUDA 6.5.
 - **Jetson TK1 OS Factory - Mainline** builds the selected 6.12.x kernel; the
-  default is `6.12.95`.
+  default is `6.12.123`.
 
 The inputs control initial root filesystem size, optional Release tag and whether a
 GitHub Release is created. With release publishing disabled, results remain
@@ -149,7 +149,7 @@ GitHub Actions workflows. It needs `sudo`, internet access, loop mounts and
 about 25 GiB of free space.
 
 ```bash
-# Linux 6.12.95 + Nouveau
+# Linux 6.12.123 + Nouveau
 bash ./scripts/build-local.sh mainline
 
 # NVIDIA L4T 21.8 + CUDA 6.5
@@ -161,7 +161,7 @@ overridden, for example:
 
 ```bash
 bash ./scripts/build-local.sh mainline \
-  --kernel-version 6.12.95 \
+  --kernel-version 6.12.123 \
   --rootfs-size-mib 14336 \
   --jobs 8 \
   --keep-work
