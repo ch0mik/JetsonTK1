@@ -4,9 +4,12 @@ set -Eeuo pipefail
 
 skip() {
   echo "tk1-sync-boot: $*" >&2
+  if [[ ${strict:-0} == 1 ]]; then exit 1; fi
   exit 0
 }
 
+strict=0
+case ${1:-} in --keep-recovery|--remove-recovery) strict=1 ;; esac
 card=/boot/uboot
 boot=$card/boot
 menu=$boot/extlinux/extlinux.conf
@@ -40,6 +43,18 @@ publish_menu() (
   sync -f "$card"
   trap - EXIT
 )
+
+if [[ $strict == 1 ]]; then
+  updated=$(awk -v mode="$1" '
+    /^LABEL / {drop=($2=="install-sd" && mode=="--remove-recovery")}
+    drop {next}
+    /^TIMEOUT / {$0="TIMEOUT 30"}
+    /^MENU TITLE / && mode=="--remove-recovery" {sub(/ - SD recovery$/, " - USB installer")}
+    {print}
+  ' "$menu")
+  publish_menu "$updated"
+  exit 0
+fi
 
 if [[ ${1:-} == --installed ]]; then
   if grep -qx 'LABEL install-usb' "$menu" && grep -qx 'TIMEOUT 100' "$menu"; then

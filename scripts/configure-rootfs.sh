@@ -354,6 +354,32 @@ ExecStart=/usr/local/sbin/tk1-sync-boot --installed
 WantedBy=multi-user.target
 EOF
 
+cat > /etc/systemd/system/tk1-finalize-sd.timer <<'EOF'
+[Unit]
+Description=Schedule SD setup after the first successful SATA boot
+ConditionPathExists=/boot/tk1-sd-pending
+
+[Timer]
+OnBootSec=15s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
+EOF
+
+# Activating via a timer avoids an ordering cycle with multi-user.target.
+cat > /etc/systemd/system/tk1-finalize-sd.service <<'EOF'
+[Unit]
+Description=Prepare the data partition on the paired Jetson TK1 SD
+After=multi-user.target tk1-setup-swap.service
+ConditionPathExists=/boot/tk1-sd-pending
+ConditionPathIsMountPoint=/boot/uboot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/tk1-finalize-sd
+EOF
+
 cat > /etc/sysctl.d/90-jetson-tk1-swap.conf <<'EOF'
 # Prefer RAM; use the SSD swap only under memory pressure.
 vm.swappiness=10
@@ -594,7 +620,7 @@ test -f /lib/systemd/system/systemd-resolved.service
 systemctl enable systemd-networkd.service systemd-resolved.service
 systemctl enable ssh.service docker.service serial-getty@ttyS0.service
 systemctl enable fstrim.timer tk1-grow-rootfs.service tk1-setup-swap.service
-systemctl enable tk1-boot-menu.service
+systemctl enable tk1-boot-menu.service tk1-finalize-sd.timer
 systemctl set-default multi-user.target
 
 rm -f /usr/sbin/policy-rc.d
