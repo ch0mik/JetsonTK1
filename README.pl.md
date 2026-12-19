@@ -37,6 +37,26 @@ działa z SSD. Gdy pojawia się
 `cat /proc/partitions` i `blkid`. Jeśli brakuje całego dysku `sda`, sprawdź
 zasilanie i przewód SATA. Jeśli widać dysk, sprawdź jego pierwszą partycję.
 
+### Minimalna pojemność karty SD
+
+Dla **NVIDIA** i **Mainline** obowiązują te same zasady. Przy domyślnej
+partycji `BOOT` 512 MiB wybierz kartę według sposobu instalacji.
+
+| Sposób rozruchu | Wymagane miejsce | Zalecana karta SD |
+| --- | --- | --- |
+| Zwykły start (`*-boot-sd.img.xz`) | 514 MiB na całej karcie | **1 GB lub większa** |
+| Instalacja z USB (`*-installer-sd.img.xz`) | 514 MiB na całej karcie. Rootfs znajduje się na pendrivie. | **1 GB lub większa** |
+| Instalacja z samej SD (`*-installer-full-sd.img.xz`) | 513 MiB + rozmiar `TK1RECOVERY`, zależny od wariantu i wydania | **4 GB lub większa** |
+| Istniejąca partycja SD (`*-boot.ext2.xz`) | Co najmniej 512 MiB na partycji rozruchowej | **1 GB lub większa** |
+| Kopiowanie plików na SD (`*-boot-files.tar.xz`) | Wolne miejsce na rozpakowane pliki. Zalecana partycja 512 MiB. | **1 GB lub większa** |
+| Rozruch z eMMC lub przez PXE | Karta SD jest zbędna | — |
+
+Dla pełnego instalatora **4 GB to zalecenie**. Dokładne minimum dla danego
+wydania to rozmiar obrazu po rozpakowaniu. Sprawdzisz go poleceniem
+`xz -l *.img.xz` w kolumnie `Uncompressed`. Jeśli chcesz zachować kopię
+instalacyjną i utworzyć osobną partycję `TK1DATA`, dolicz co najmniej 64 MiB
+wolnego miejsca na karcie.
+
 ### Wyposażenie systemu
 
 Oba warianty zawierają Debian 12, SSH, sieć DHCP, konsolę szeregową i Docker

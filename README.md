@@ -37,6 +37,25 @@ from the SSD after installation. If you see
 at the initramfs prompt. If the entire disk is missing, check SATA power and
 cabling. If the disk appears, check its first partition.
 
+### Minimum SD card capacity
+
+The same sizing rules apply to **NVIDIA** and **Mainline**. With the default
+512 MiB `BOOT` partition, choose a card according to the installation method.
+
+| Boot method | Required space | Recommended SD card |
+| --- | --- | --- |
+| Normal boot (`*-boot-sd.img.xz`) | 514 MiB on the whole card | **1 GB or larger** |
+| USB installation (`*-installer-sd.img.xz`) | 514 MiB on the whole card. The USB drive holds the rootfs. | **1 GB or larger** |
+| SD-only installation (`*-installer-full-sd.img.xz`) | 513 MiB plus `TK1RECOVERY`, which varies by variant and release | **4 GB or larger** |
+| Existing SD partition (`*-boot.ext2.xz`) | At least 512 MiB on the boot partition | **1 GB or larger** |
+| Copying files to SD (`*-boot-files.tar.xz`) | Free space for the extracted files. A 512 MiB partition is recommended. | **1 GB or larger** |
+| eMMC or PXE boot | No SD card required | — |
+
+For the full installer, **4 GB is a recommendation**. The exact minimum for
+each release is the uncompressed image size. Run `xz -l *.img.xz` and check
+the `Uncompressed` column. To keep the recovery image and create a separate
+`TK1DATA` partition, allow at least 64 MiB of additional space on the card.
+
 ### Included software and drivers
 
 Both variants contain Debian 12, SSH, DHCP networking, a serial console and
