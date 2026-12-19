@@ -24,13 +24,15 @@ so the modules on the SSD match the kernel.
 
 | Situation | Preparation | Required on subsequent boots |
 | --- | --- | --- |
-| Blank SSD, offline installation | [Installer SD](#offline-installation-from-usb) with `*-installer-sd.img.xz` and a FAT32 USB drive with `*-rootfs.ext4.xz` | Same SD card and SSD. Remove USB. |
+| Blank SSD, no USB or network | [Full installer SD](#installing-from-one-sd-card) with `*-installer-full-sd.img.xz` | Same SD card and SSD. Keeps a recovery image by default. |
+| Installation from a USB drive | [USB installer SD](#offline-installation-from-usb) with `*-installer-sd.img.xz` and a FAT32 USB drive with `*-rootfs.ext4.xz` | Same SD card and SSD. Remove USB. |
 | SSD already has a matching rootfs | [Standard SD](#preparing-boot-media) with `*-boot-sd.img.xz` | SD and SSD. No USB installer menu. |
 | Manual SSD setup on Linux | [Write rootfs to the first SSD partition](#preparing-the-sata-rootfs) and `*-boot-sd.img.xz` to the whole SD card | SD and SSD |
 | Existing SD or eMMC boot partition | Write `*-boot.ext2.xz` to that partition or extract `*-boot-files.tar.xz` at its root. Prepare the SSD too. | SSD and the selected boot partition. SD is optional when booting from eMMC. |
 | PXE network boot | Extract `*-pxe.tar.xz` on the TFTP server. Prepare the SSD manually or use the HTTP/HTTPS installer. | SSD and TFTP server on each PXE boot |
 
-**Neither SD image contains a full Debian installation.** If you see
+**Only `installer-full-sd` includes the compressed rootfs.** Debian runs
+from the SSD after installation. If you see
 `ALERT! /dev/sda1 does not exist`, run `cat /proc/partitions` and `blkid`
 at the initramfs prompt. If the entire disk is missing, check SATA power and
 cabling. If the disk appears, check its first partition.
@@ -124,6 +126,7 @@ available as a workflow artifact for 14 days. A normal build produces:
 ```text
 jetson-tk1-<variant>-debian12-boot-sd.img.xz
 jetson-tk1-<variant>-debian12-installer-sd.img.xz
+jetson-tk1-<variant>-debian12-installer-full-sd.img.xz
 jetson-tk1-<variant>-debian12-boot.ext2.xz
 jetson-tk1-<variant>-debian12-rootfs.ext4.xz
 jetson-tk1-<variant>-debian12-boot-files.tar.xz
@@ -147,18 +150,111 @@ verify them before writing anything to removable media:
 sha256sum -c SHA256SUMS
 ```
 
-Use the root filesystem image with one of the following boot methods.
+Choose one boot method. The full SD image already contains the rootfs file.
 
 | Generated file | Purpose and next step |
 | --- | --- |
 | `*-rootfs.ext4.xz` | Copy to USB for offline installation or write to the SATA SSD partition `/dev/sda1`. |
 | `*-installer-sd.img.xz` | SD card with a USB installer menu and normal SATA boot. |
+| `*-installer-full-sd.img.xz` | Self-contained SD installer, recovery image and normal SATA boot. |
 | `*-boot-sd.img.xz` | Easiest option for a dedicated SD card: write it to the whole card. |
 | `*-boot.ext2.xz` | Write it to an existing dedicated boot partition; it replaces that partition. |
 | `*-boot-files.tar.xz` | Non-destructive alternative: extract the boot files onto an already formatted boot partition. |
 | `*-pxe.tar.xz` | TFTP tree with separate normal-boot and SATA rootfs installer menu entries. |
 | `*-manifest.txt` | Build metadata for identification and troubleshooting; do not flash it. |
 | `SHA256SUMS` | Checksums for verifying every generated file. |
+
+### Installing from one SD card
+
+You need a TK1 with working U-Boot, an SD card and a SATA SSD. Choose
+**one** file from a release that includes the full installer.
+
+| Variant | File to flash to the entire card |
+| --- | --- |
+| NVIDIA | `jetson-tk1-nvidia-debian12-installer-full-sd.img.xz` |
+| Mainline | `jetson-tk1-mainline-debian12-installer-full-sd.img.xz` |
+
+1. Back up the SD card and SSD. Check the download against `SHA256SUMS`.
+   Write the image to the whole card with an XZ-aware imager. **This erases
+   the card.** Size the card for the uncompressed image (check with `xz -l`).
+   Decline any Windows prompts to format the resulting partitions.
+2. Insert the card, connect the SSD and disconnect other USB storage. Start
+   the TK1. Select **INSTALL from SD - ERASE SATA SSD** in U-Boot within
+   10 seconds. The default attempts to boot the SSD. Use a serial console
+   at 115200 8N1 if the menu is unavailable on HDMI.
+3. The installer mounts `TK1RECOVERY` read-only and checks the compressed
+   rootfs against the SHA-256 stored in the menu on `BOOT`. Check the
+   displayed SSD model and capacity. Choose the eventual SD layout.
+4. **Typing `ERASE-SATA` authorizes erasing the entire SATA disk.** The
+   installer creates a GPT with one partition, decompresses the rootfs onto
+   it, checks ext4 and expands it. Press Enter when prompted. Leave the SD
+   card inserted and allow the default entry to start Debian.
+
+```mermaid
+flowchart TD
+  A["Full SD image"] --> B["U-Boot on eMMC reads BOOT"]
+  B --> C{"Menu selection"}
+  C -->|Default| D["Debian on SSD"]
+  C -->|Install from SD| E{"One source, one SSD and valid checksum?"}
+  E -->|No| F["Stop before writing the SSD"]
+  E -->|Yes| G["Choose SD layout"]
+  G --> H{"Entered ERASE-SATA?"}
+  H -->|No| F
+  H -->|Yes| I["Write rootfs to SSD and reboot"]
+  I --> D
+  D --> J{"Successful boot and matching card?"}
+  J -->|No| K["No automatic changes to SD partitions"]
+  J -->|Yes| L["Apply the chosen layout"]
+```
+
+#### Two SD layouts after installation
+
+| Choice before writing the SSD | What happens once Debian starts |
+| --- | --- |
+| **Enter** (recommended) | Keeps `TK1RECOVERY` on partition 2. Creates partition 3, `TK1DATA`, if at least 64 MiB remains unallocated. |
+| **`ERASE-RECOVERY`** | Extends partition 2 to the end of the card and **formats it**, deleting the local installer. The menu retains SSD boot, USB installation and the rescue shell. |
+
+```mermaid
+flowchart TB
+  SD["Newly flashed SD card"] --> P1["p1 BOOT · ext2 · 512 MiB"]
+  SD --> P2["p2 TK1RECOVERY · ext4 · rootfs.ext4.xz"]
+  P1 --> BOOT["Always mounted at /boot/uboot"]
+  P2 -->|Enter| KEEP["Keep p2 for reinstallation"]
+  KEEP --> P3["p3 TK1DATA in remaining space"]
+  P2 -->|ERASE-RECOVERY| DATA["p2 TK1DATA replaces recovery"]
+  P3 --> M["/mnt/sdcard"]
+  DATA --> M
+  SSD["SATA SSD"] --> ROOT["sda1 ext4 · / and /swapfile"]
+```
+
+The compressed rootfs determines the size of `TK1RECOVERY`. It also holds
+`SHA256SUMS` and `manifest.txt`. Recovery restores the release image without
+any later user files. On reinstall, an existing third partition disables
+the erase-recovery option. The service reuses a recognized `TK1DATA` without
+formatting it. An unknown third partition stops SD setup.
+
+#### Checking completion
+
+Once Debian reaches `multi-user.target` and swap setup finishes, a timer
+starts `tk1-finalize-sd.service`. It checks the root device, physical SD
+identity (CID), build ID and partition layout. Conversion also rechecks
+the rootfs checksum. Keep power connected. The service registers `TK1DATA`
+by UUID in `fstab`, sets the menu timeout to 3 seconds and renames
+`/boot/tk1-sd-pending` to `/boot/tk1-sd-done`. Swap stays on the SSD under
+the conditions described below.
+
+```bash
+journalctl -b -u tk1-finalize-sd.service
+lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS
+findmnt --mountpoint /mnt/sdcard
+ls /boot/tk1-sd-*
+```
+
+If Debian fails to boot, recovery remains on the card. If SD setup is
+interrupted, inspect the log and partition layout before restarting.
+The system retries at boot while the pending marker exists. After conversion
+to DATA, reinstall using USB with the matching rootfs or back up the card
+and reflash the full SD image.
 
 ### Offline installation from USB
 
@@ -205,7 +301,7 @@ timeout to 3 seconds for subsequent boots.
 | `INSTALL from USB - ERASE SATA SSD` | Reinstallation requires the USB drive, a matching checksum and the `ERASE-SATA` confirmation. |
 | `Rescue shell` | Opens an initramfs shell before mounting the root filesystem. |
 
-Both SD images have a 512 MiB ext2 partition labelled `BOOT` by default.
+All three SD images have a 512 MiB ext2 partition labelled `BOOT` by default.
 U-Boot resolves paths relative to this partition. In Debian, `/boot` belongs
 to the SSD and the SD partition mounts **at `/boot/uboot`**.
 
@@ -231,7 +327,7 @@ fails. U-Boot still needs the card earlier to load the kernel.
 
 ### Updating the kernel and booting the previous version
 
-Debian runs `tk1-sync-boot` after rebuilding the initramfs. On both SD images
+Debian runs `tk1-sync-boot` after rebuilding the initramfs. On all SD images
 the script checks the build ID, matching menu copies and files for the kernel
 version. It requires an ARM zImage at `/boot/vmlinuz-<version>`,
 `/boot/initrd.img-<version>`, a TK1 DTB and `/lib/modules/<version>`.
@@ -319,7 +415,7 @@ to understand the SATA filesystem. Linux mounts the SSD later as `/dev/sda1`.
 
 ## Preparing the SATA rootfs
 
-**Skip this section after USB or PXE installation.** These manual SSD
+**Skip this section after SD, USB or PXE installation.** These manual SSD
 preparation commands can overwrite the installed system. Download `*-rootfs.ext4.xz` and
 `SHA256SUMS` from the same Release.
 
@@ -383,7 +479,7 @@ TFTP and Linux will mount the prepared SSD as its root filesystem.
 
 The root filesystem is labelled `rootfs`, but the kernel command line
 intentionally selects it as `/dev/sda1`. Manual and PXE installations support
-an optional partition labelled `swap`. The USB installer removes this entry
+an optional partition labelled `swap`. The SD and USB installers remove this entry
 from `fstab` and leaves one partition on the SSD. The generated rootfs is at
 least 14 GiB. On first boot, `tk1-grow-rootfs.service` expands its ext4
 filesystem to fill `/dev/sda1`; it does not alter the partition table. A weekly
