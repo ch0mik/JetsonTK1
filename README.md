@@ -4,8 +4,9 @@
 
 This repository builds two experimental Debian 12 (`armhf`) systems for the
 NVIDIA Jetson TK1. Each factory runs on GitHub-hosted Ubuntu runners and
-publishes separate boot media and SATA rootfs images. The kernel boots from SD
-or an existing eMMC boot partition; Debian mounts the SSD at `/dev/sda1` as `/`.
+publishes separate boot media and root filesystem (rootfs) images. U-Boot
+loads the kernel from SD, eMMC or the network. All variants mount the first
+SATA SSD partition (`/dev/sda1`) as `/`.
 
 ## Available variants
 
@@ -13,6 +14,28 @@ or an existing eMMC boot partition; Debian mounts the SSD at `/dev/sda1` as `/`.
 | --- | --- | --- | --- |
 | **NVIDIA** | L4T 21.8 kernel 3.10.40 and proprietary Tegra driver | CUDA 6.5; no OpenCL | Full legacy GPU stack; old, unsupported kernel |
 | **Mainline** | Linux 6.12 LTS, Nouveau and Mesa | No CUDA or OpenCL | Modern kernel and lower GPU performance |
+
+Choose **NVIDIA** for applications that require CUDA 6.5. Choose **Mainline**
+for newer USB drivers, wireless networking and containers. Both variants
+support all the methods below. Use files from the same variant and release
+so the modules on the SSD match the kernel.
+
+### Which image should I download?
+
+| Situation | Preparation | Required on subsequent boots |
+| --- | --- | --- |
+| Blank SSD, offline installation | [Installer SD](#offline-installation-from-usb) with `*-installer-sd.img.xz` and a FAT32 USB drive with `*-rootfs.ext4.xz` | Same SD card and SSD. Remove USB. |
+| SSD already has a matching rootfs | [Standard SD](#preparing-boot-media) with `*-boot-sd.img.xz` | SD and SSD. No USB installer menu. |
+| Manual SSD setup on Linux | [Write rootfs to the first SSD partition](#preparing-the-sata-rootfs) and `*-boot-sd.img.xz` to the whole SD card | SD and SSD |
+| Existing SD or eMMC boot partition | Write `*-boot.ext2.xz` to that partition or extract `*-boot-files.tar.xz` at its root. Prepare the SSD too. | SSD and the selected boot partition. SD is optional when booting from eMMC. |
+| PXE network boot | Extract `*-pxe.tar.xz` on the TFTP server. Prepare the SSD manually or use the HTTP/HTTPS installer. | SSD and TFTP server on each PXE boot |
+
+**Neither SD image contains a full Debian installation.** If you see
+`ALERT! /dev/sda1 does not exist`, run `cat /proc/partitions` and `blkid`
+at the initramfs prompt. If the entire disk is missing, check SATA power and
+cabling. If the disk appears, check its first partition.
+
+### Included software and drivers
 
 Both variants contain Debian 12, SSH, DHCP networking, a serial console and
 Docker CE. Docker uses `vfs` on the NVIDIA kernel for compatibility and
@@ -139,6 +162,17 @@ Use the root filesystem image with one of the following boot methods.
 
 ### Offline installation from USB
 
+For NVIDIA, download these two files from the same release.
+
+| Medium | File | How to write it |
+| --- | --- | --- |
+| SD | `jetson-tk1-nvidia-debian12-installer-sd.img.xz` | Flash the whole card. This erases its previous contents. |
+| USB | `jetson-tk1-nvidia-debian12-rootfs.ext4.xz` | Copy as a file onto FAT32. |
+
+For Mainline, replace `nvidia` with `mainline` in both names. NVIDIA release
+`r9` predates the installer SD. The SHA-256 in the installer menu must match
+the USB file even when filenames stay the same between releases.
+
 1. Write `*-installer-sd.img.xz` to the whole SD card with an XZ-aware imager.
    The standard `*-boot-sd.img.xz` has no installer menu.
 2. Use a FAT32 USB partition labelled `TK1INSTALL`. Copy the matching
@@ -147,12 +181,53 @@ Use the root filesystem image with one of the following boot methods.
 3. Boot with the card, USB drive and SATA SSD connected. Select **INSTALL from
    USB** in U-Boot. The default boots the existing system. Use a serial console
    if the menu is unavailable on HDMI.
-4. Check the displayed SATA model and size. **Typing `ERASE-SATA` destroys
+4. The installer looks for exactly one SATA disk and one USB partition labelled
+   `TK1INSTALL`. It mounts USB read-only. The SSD may appear as `/dev/sdb`
+   during installation. Check the SATA model and size. **Typing `ERASE-SATA` destroys
    all data on that disk.** The installer verifies SHA-256 before partitioning,
    creates one GPT partition and expands ext4. Skip manual SSD preparation.
 5. When prompted, remove USB and leave the installer SD inserted for normal
    boot. The SSD should now be `/dev/sda`. The first boot provisions `/swapfile`
    on the SSD subject to the free space and kernel requirements below.
+
+### What stays on the SD card after installation?
+
+**Leave the installer card in the Jetson.** When prompted, unplug USB and
+press Enter. Installation leaves the SD card and U-Boot on eMMC unchanged.
+There is no need to flash `*-boot-sd.img.xz` afterwards. U-Boot keeps the
+same menu on subsequent boots.
+
+| Installer SD menu entry | Action |
+| --- | --- |
+| `Debian 12` | Default after 10 seconds. Loads the kernel, initramfs and DTB from SD and starts Debian on the SSD. |
+| `INSTALL from USB - ERASE SATA SSD` | Reinstallation requires the USB drive, a matching checksum and the `ERASE-SATA` confirmation. |
+| `Rescue shell` | Opens an initramfs shell before mounting the root filesystem. |
+
+Both SD images have a 128 MiB ext2 partition labelled `BOOT` by default.
+U-Boot resolves paths relative to this partition. In Debian, `/boot` belongs
+to the SSD and the SD partition mounts **at `/boot/uboot`**.
+
+| Path in Debian | Medium and purpose |
+| --- | --- |
+| `/`, `/boot`, `/lib/modules` | SSD, operating system and kernel modules |
+| `/swapfile` | SSD, 4 GiB file if at least 6 GiB is free and the kernel supports swap |
+| `/boot/uboot/boot/zImage`, `/boot/uboot/boot/initrd.img` | SD, kernel and initramfs loaded by U-Boot |
+| `/boot/uboot/boot/tegra124-jetson-tk1.dtb` | SD, device tree |
+| `/boot/uboot/boot/extlinux/extlinux.conf` and `/boot/uboot/extlinux/extlinux.conf` | SD, menu copies for both U-Boot search paths |
+
+Check which devices Debian uses after boot.
+
+```bash
+lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS
+findmnt -T /boot
+findmnt --mountpoint /boot/uboot
+swapon --show
+```
+
+The `nofail` option in `fstab` lets Debian continue if mounting the SD card
+fails. U-Boot still needs the card earlier to load the kernel.
+**Updating files in `/boot` on the SSD does not synchronize them to SD.**
+Verify that `/boot/uboot` is mounted before changing files on the card.
 
 ### Building locally
 
@@ -217,9 +292,8 @@ to understand the SATA filesystem. Linux mounts the SSD later as `/dev/sda1`.
 
 ## Preparing the SATA rootfs
 
-This step is required for SD/eMMC boot. Write the rootfs manually as described
-below, or use the separate PXE installer entry documented under **PXE/TFTP
-network boot and rootfs installation**. Download `*-rootfs.ext4.xz` and
+**Skip this section after USB or PXE installation.** These manual SSD
+preparation commands can overwrite the installed system. Download `*-rootfs.ext4.xz` and
 `SHA256SUMS` from the same Release.
 
 You can use a single `/dev/sda1` partition and skip to the existing partition
@@ -270,7 +344,8 @@ fi
 xzcat jetson-tk1-mainline-debian12-rootfs.ext4.xz | \
   sudo dd of=/dev/sda1 bs=4M iflag=fullblock oflag=direct status=progress
 sudo e2fsck -f /dev/sda1
-sudo mkswap -L swap /dev/sda2  # omit when there is no swap partition
+# Only if /dev/sda2 is reserved for new swap and its contents can be erased:
+# sudo mkswap -L swap /dev/sda2
 sync
 ```
 
@@ -280,15 +355,16 @@ it to `/dev/sda1` (or `${disk}1` on the preparation host), **never to
 TFTP and Linux will mount the prepared SSD as its root filesystem.
 
 The root filesystem is labelled `rootfs`, but the kernel command line
-intentionally selects it as `/dev/sda1`. Swap is found by the `swap` label and
-is optional, so the system still boots without it. Partitioning and writing the
-image destroy all existing data on the target SSD. The generated rootfs is at
+intentionally selects it as `/dev/sda1`. Manual and PXE installations support
+an optional partition labelled `swap`. The USB installer removes this entry
+from `fstab` and leaves one partition on the SSD. The generated rootfs is at
 least 14 GiB. On first boot, `tk1-grow-rootfs.service` expands its ext4
 filesystem to fill `/dev/sda1`; it does not alter the partition table. A weekly
 `fstrim.timer` is enabled for SSD maintenance.
 
-After expansion, `tk1-setup-swap.service` checks for active swap and a device
-labelled `swap` at boot. If neither exists and at least 6 GiB is available,
+After expansion, `tk1-setup-swap.service` checks for active swap at boot.
+If `fstab` lists `LABEL=swap`, it also looks for a device with this label.
+If neither check finds swap and at least 6 GiB is available,
 it creates a 4 GiB `/swapfile` (mode `0600`), activates it and adds it to
 `/etc/fstab`. Existing files and entries are preserved. If space is low or
 the kernel lacks swap support, boot continues without creating the file.
@@ -496,7 +572,8 @@ The installer performs these operations in order:
 3. checks that `/dev/sda1` exists, is not mounted and is large enough;
 4. requires `WRITE-SDA1`, downloads again and streams the image to the
    partition while also checking the second transfer's SHA-256;
-5. runs `e2fsck`, initializes optional `/dev/sda2` swap and offers to reboot.
+5. runs `e2fsck`, initializes `/dev/sda2` as swap only when creating a new GPT,
+   and offers to reboot.
 
 Power or network loss during the write leaves an incomplete rootfs; start the
 installer again. `ERASE-SDA` destroys all of `/dev/sda`, while normal mode
