@@ -1,2 +1,5 @@
 .local-build/
 release/
+
+# Local-only helper for building the minimal NVIDIA Live SD image.
+scripts/build-minimal-live-nvidia.sh
