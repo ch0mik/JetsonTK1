@@ -12,7 +12,7 @@ działa z SD. Pozostałe obrazy korzystają z pierwszej partycji SATA (`/dev/sda
 
 | Wariant | Kernel i grafika | Obliczenia GPU | Uwagi |
 | --- | --- | --- | --- |
-| **NVIDIA** | L4T 21.8, kernel 3.10.40 i własnościowy sterownik Tegra | CUDA 6.5; bez OpenCL | Pełny, historyczny stos GPU; stary i niewspierany kernel |
+| **NVIDIA** | L4T 21.8, kernel 3.10.40 i biblioteki Tegra | CUDA 6.5; bez OpenCL | XFCE przez fbdev bez akceleracji X11; stary i niewspierany kernel |
 | **Mainline** | Linux 6.12 LTS, Nouveau i Mesa | Bez CUDA i OpenCL | Nowoczesny kernel, niższa wydajność GPU |
 
 Wybierz **NVIDIA**, jeśli aplikacja wymaga CUDA 6.5. Do nowszych sterowników
@@ -61,8 +61,11 @@ wolnego miejsca na karcie.
 
 ### Wyposażenie systemu
 
-Oba warianty zawierają Debian 12, SSH, sieć DHCP, konsolę szeregową i Docker
-CE. Docker używa sterownika `vfs` z kernelem NVIDIA oraz `overlay2` z mainline.
+Oba warianty zawierają Debian 12, XFCE, SSH, DHCP, konsolę szeregową i Docker CE.
+Mainline uruchamia Dockera ze sterownikiem `overlay2`. Fabryczny kernel NVIDIA
+nie obsługuje grupy kontrolnej `devices` wymaganej przez Docker CE. Dlatego
+Docker, jego gniazdo i containerd mają wyłączony autostart. Sam wybór sterownika
+`vfs` nie rozwiązuje tego problemu.
 Kernel mainline zawiera moduły AX.25 dla packet radio, w tym KISS, 6PACK i BPQ
 Ethernet. Zawiera też firmware i sterowniki popularnych kart Wi-Fi Realtek,
 pamięci masowej USB, kart dźwiękowych USB, adapterów szeregowych USB oraz
@@ -202,6 +205,25 @@ do końca karty. Jeśli kernel wymaga ponownego odczytu tablicy partycji po rest
 uruchom system ponownie. Skrypty Live pozostawiają SATA i eMMC bez zmian.
 System nie włącza pliku swap, partycji wymiany ani zram. Przy 2 GB RAM
 unikaj zadań wymagających dużej ilości pamięci.
+
+Zaloguj się lokalnie jako `debian` z hasłem `debian`. Live SD nie wymusza
+zmiany hasła podczas logowania. Ustaw własne hasło poleceniem `passwd`.
+System startuje bez czekania na Ethernet. SSH jest domyślnie wyłączone na Live SD.
+Po zmianie hasła możesz włączyć SSH poleceniem `sudo systemctl enable --now ssh`.
+Przy pierwszym uruchomieniu usługi system wygeneruje klucze hosta.
+
+W obu wariantach podłącz monitor przed startem i wpisz `startx` w lokalnej
+konsoli HDMI, aby uruchomić XFCE. Po wylogowaniu wrócisz do konsoli.
+UART pozostaje dostępny do diagnostyki. Mainline używa Nouveau/Mesa i libinput
+z automatycznym wyborem trybu obrazu. NVIDIA używa fbdev na `/dev/fb1`
+z preferowaną rozdzielczością 1280×720. Sterownik X z L4T 21.8 odrzuca
+ABI 25.2 serwera Xorg w Debianie 12, dlatego GLX jest wyłączone. Grupa
+`video` daje użytkownikowi `debian` dostęp do urządzeń CUDA.
+
+Na testowanym TK1 sterownik CUDA wykrył GK20A. Kopiowanie 4 KiB do GPU
+i z powrotem zachowało dane. W osobnym teście `cuMemsetD8` zwróciło sukces,
+ale po synchronizacji odczytane bajty różniły się od oczekiwanych.
+Przed użyciem CUDA sprawdź poprawność wyników swojej aplikacji.
 
 Sprawdź, czy `/` jest na SD, czy rozszerzenie się powiodło i czy lista swapu
 jest pusta. Do diagnostyki SATA służą też `sudo fdisk -l`, `lsscsi`, `smartctl` i `hdparm`.
@@ -820,10 +842,12 @@ cat /proc/sys/vm/swappiness
 findmnt /
 systemctl status tk1-grow-rootfs.service
 journalctl -b -u tk1-setup-swap.service
+# Tylko Mainline
 docker run --rm hello-world
 ```
 
-Dla NVIDIA uruchom też `nvcc --version`, przykład CUDA oraz test OpenGL/EGL.
+Dla NVIDIA sprawdź XFCE poleceniem `startx` w lokalnej konsoli HDMI.
+Sprawdź też `nvcc --version` i przykład CUDA niezależnie od pulpitu.
 NVIDIA nie udostępniła obsługiwanej implementacji GPU OpenCL dla Jetson TK1;
 sam loader ICD jej nie zapewni. Dla mainline sprawdź błędy firmware Nouveau w
 `dmesg` i uruchom `glxinfo -B`. Mainline wymaga firmware z komponentu Debiana

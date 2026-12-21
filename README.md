@@ -12,7 +12,7 @@ the card. The other images use the first SATA partition (`/dev/sda1`) as `/`.
 
 | Variant | Kernel and graphics | Compute support | Notes |
 | --- | --- | --- | --- |
-| **NVIDIA** | L4T 21.8 kernel 3.10.40 and proprietary Tegra driver | CUDA 6.5; no OpenCL | Full legacy GPU stack; old, unsupported kernel |
+| **NVIDIA** | L4T 21.8 kernel 3.10.40 and Tegra libraries | CUDA 6.5; no OpenCL | XFCE over HDMI via fbdev, no accelerated X11; old, unsupported kernel |
 | **Mainline** | Linux 6.12 LTS, Nouveau and Mesa | No CUDA or OpenCL | Modern kernel and lower GPU performance |
 
 Choose **NVIDIA** for applications that require CUDA 6.5. Choose **Mainline**
@@ -60,9 +60,10 @@ the `Uncompressed` column. To keep the recovery image and create a separate
 
 ### Included software and drivers
 
-Both variants contain Debian 12, SSH, DHCP networking, a serial console and
-Docker CE. Docker uses `vfs` on the NVIDIA kernel for compatibility and
-`overlay2` on mainline.
+Both variants include Debian 12, XFCE, SSH, DHCP, a serial console and Docker CE.
+Mainline starts Docker with `overlay2`. The stock NVIDIA kernel lacks the
+`devices` cgroup required by Docker CE, so Docker, its socket and containerd
+are disabled at boot. Selecting `vfs` alone cannot provide this kernel feature.
 The mainline kernel includes AX.25 packet-radio modules, including KISS, 6PACK
 and BPQ Ethernet support. It also includes firmware and drivers for common
 Realtek Wi-Fi adapters, USB storage, USB audio, USB serial adapters and RTL2832U
@@ -203,8 +204,23 @@ partition or zram. With 2 GB RAM, avoid memory-heavy jobs.
 
 The Live SD console account is `debian` with password `debian`. The Live image
 does not force a password change during login. After reaching the shell, run
-`passwd` to set a private password before enabling SSH or exposing the board to
-an untrusted network.
+`passwd` to set a private password. Live SD boots without waiting for Ethernet.
+SSH is disabled on Live SD. To enable it after changing the password, run
+`sudo systemctl enable --now ssh`. The first service start generates host keys.
+
+On either image, log in as `debian` at the local HDMI console and run
+`startx` to open XFCE. The UART remains available for diagnostics. The
+system boots to a text console and returns there when you log out of XFCE.
+Connect the monitor before boot. Mainline uses Nouveau/Mesa and libinput
+with automatic mode selection. NVIDIA uses the TK1 HDMI framebuffer
+`/dev/fb1` with a preferred mode of 1280×720. The L4T 21.8 X driver rejects
+Bookworm's Xorg video ABI 25.2, so the desktop uses the fbdev driver with
+GLX disabled. On NVIDIA, `debian` belongs to `video` for CUDA device access.
+
+On the tested TK1, the CUDA driver detected the GK20A and a 4 KiB
+host-to-device round trip passed. A separate `cuMemsetD8` test returned
+success but read back different bytes after synchronization. Verify your
+workload before relying on CUDA results.
 
 Check that `/` is on SD, the growth service succeeded and swap is empty.
 For SATA diagnostics use `lsblk`, `sudo fdisk -l`, `lsscsi`, `smartctl` or `hdparm`.
@@ -847,11 +863,14 @@ cat /proc/sys/vm/swappiness
 findmnt /
 systemctl status tk1-grow-rootfs.service
 journalctl -b -u tk1-setup-swap.service
+# Mainline only
 docker run --rm hello-world
 ```
 
-For NVIDIA, additionally run `nvcc --version`, a CUDA sample and an OpenGL/EGL
-test. NVIDIA never shipped supported GPU OpenCL for Jetson TK1; installing a
+For NVIDIA, run `startx` from the local console and check HDMI output,
+keyboard and mouse input in XFCE. Check compute support separately with
+`nvcc --version` and a CUDA sample. GLX is disabled on this desktop.
+NVIDIA never shipped supported GPU OpenCL for Jetson TK1; installing a
 generic ICD loader would not add an OpenCL implementation. For mainline,
 inspect `dmesg` for Nouveau firmware errors and run `glxinfo -B`. Mainline
 requires firmware from Debian's `non-free-firmware` component.

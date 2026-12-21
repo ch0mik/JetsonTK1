@@ -21,6 +21,10 @@ UUID=$root_uuid / ext4 defaults,noatime 0 1
 UUID=$boot_uuid /boot/uboot ext2 defaults,noatime,nofail,x-systemd.device-timeout=5s 0 2
 EOF
   local units="$root_mount/etc/systemd/system"
+  # No password expiry on Live. Require local opt-in for remote access.
+  systemctl --root="$root_mount" disable ssh.service ssh.socket
+  # Live boots offline. Keep DHCP active when a cable is connected later.
+  systemctl --root="$root_mount" disable systemd-networkd-wait-online.service
   rm -f "$units/multi-user.target.wants/tk1-setup-swap.service" \
     "$units/multi-user.target.wants/tk1-boot-menu.service" \
     "$units/timers.target.wants/tk1-finalize-sd.timer" \

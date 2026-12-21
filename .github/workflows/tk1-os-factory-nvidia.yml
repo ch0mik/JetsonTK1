@@ -60,7 +60,7 @@ jobs:
           echo "$L4T_SHA1  $L4T_ARCHIVE" | sha1sum --check --strict
           tar -xjf "$L4T_ARCHIVE"
 
-      - name: Install NVIDIA drivers and CUDA 6.5
+      - name: Install NVIDIA drivers, CUDA 6.5 and XFCE
         run: |
           sudo bash ./scripts/install-nvidia-userspace.sh rootfs Linux_for_Tegra
           zimage=Linux_for_Tegra/kernel/zImage
@@ -185,7 +185,10 @@ jobs:
           title="Jetson TK1 NVIDIA L4T 21.8 + Debian 12"
           notes=$(cat <<'EOF'
           NVIDIA kernel 3.10.40, proprietary Tegra drivers, CUDA 6.5,
-          Docker CE and Debian 12 armhf. NVIDIA OpenCL is not available on TK1.
+          XFCE and Debian 12 armhf. NVIDIA OpenCL is not available on TK1.
+          Run startx locally for HDMI via fbdev without GLX acceleration.
+          Docker CE is installed but disabled because L4T lacks the devices cgroup.
+          On Live SD, set a password with passwd before enabling SSH manually.
           Includes SATA rootfs, SD/eMMC boot and PXE/TFTP deployment assets.
           For persistent Debian on SD without an SSD or swap, flash *-live-sd.img.xz.
           For offline installation from one SD card, flash *-installer-full-sd.img.xz.

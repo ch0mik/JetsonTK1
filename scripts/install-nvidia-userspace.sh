@@ -44,9 +44,21 @@ fi
 install -d -m 0755 "$compat_backup/klibc"
 cp -a "${klibc_libraries[@]}" "$compat_backup/klibc/"
 
+merged_lib=false
+if [[ "$rootfs/lib" -ef "$rootfs/usr/lib" ]]; then
+  merged_lib=true
+fi
 rm -rf "$l4t_dir/rootfs"
 ln -s "$rootfs" "$l4t_dir/rootfs"
 (cd "$l4t_dir" && ./apply_binaries.sh)
+
+# L4T can replace Bookworm's /lib symlink with a directory. Restore it
+# so /sbin/init and systemd unit links resolve after switching root.
+if $merged_lib && [[ -d "$rootfs/lib" && ! -L "$rootfs/lib" ]]; then
+  rsync -aH --ignore-existing "$rootfs/lib/" "$rootfs/usr/lib/"
+  mv "$rootfs/lib" "$compat_backup/l4t-lib"
+  ln -s usr/lib "$rootfs/lib"
+fi
 
 install -d -m 0755 \
   "$rootfs/usr/lib/udev/rules.d" "$rootfs/lib/udev/rules.d"
@@ -116,7 +128,9 @@ if [[ ! -e "$systemd_udevd" && ! -L "$systemd_udevd" ]]; then
   ln -s /bin/udevadm "$systemd_udevd"
 fi
 if ! bash "$script_dir/run-in-rootfs.sh" "$rootfs" /bin/bash -c \
-  'test -x /bin/udevadm &&
+  'test -x /sbin/init &&
+   test -x /lib/systemd/systemd &&
+   test -x /bin/udevadm &&
    test -x /lib/systemd/systemd-udevd &&
    test -x /lib/udev/ata_id &&
    test -x /lib/udev/scsi_id &&
@@ -211,20 +225,15 @@ export PATH="$CUDA_HOME/bin:$PATH"
 export LD_LIBRARY_PATH="$CUDA_HOME/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 PROFILE
 
-install -d -m 0755 /etc/X11/xorg.conf.d
-cat > /etc/X11/xorg.conf.d/20-nvidia.conf <<'XORG'
-Section "Device"
-  Identifier "Tegra K1"
-  Driver "nvidia"
-EndSection
-XORG
-
 ldconfig
 test -x /usr/local/cuda-6.5/bin/nvcc
 ldconfig -p | grep 'libcuda\.so' >/dev/null
 apt-get clean
-rm -rf /var/lib/apt/lists/*
 EOF
 chmod 0755 "$rootfs/tmp/install-cuda.sh"
 bash "$script_dir/run-in-rootfs.sh" "$rootfs" /bin/bash /tmp/install-cuda.sh
 rm -f "$rootfs/tmp/install-cuda.sh"
+
+install -m 0755 "$script_dir/install-tk1-desktop.sh" "$rootfs/tmp/install-tk1-desktop.sh"
+bash "$script_dir/run-in-rootfs.sh" "$rootfs" /bin/bash /tmp/install-tk1-desktop.sh nvidia
+rm -f "$rootfs/tmp/install-tk1-desktop.sh"

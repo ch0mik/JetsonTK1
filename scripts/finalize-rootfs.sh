@@ -11,6 +11,16 @@ kernel_version=${2:?usage: finalize-rootfs.sh ROOTFS KERNEL_VERSION}
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 test -d "$rootfs/lib/modules/$kernel_version"
+# Resolve absolute symlinks inside the image (especially L4T's /lib).
+chroot "$rootfs" /bin/bash -ec '
+  test -x /sbin/init
+  test -x /home/debian/.xinitrc
+  /bin/sh -n /home/debian/.xinitrc
+  id -nG debian | grep -qw video
+  for tool in startx startxfce4 ssh-keygen lsusb lspci smartctl hdparm fdisk lsscsi; do
+    command -v "$tool" >/dev/null
+  done
+'
 kernel_config="$rootfs/boot/config-$kernel_version"
 if [[ ! -s "$kernel_config" ]]; then
   echo "missing kernel configuration required by initramfs-tools: $kernel_config" >&2

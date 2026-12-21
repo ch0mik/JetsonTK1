@@ -358,7 +358,7 @@ EOF
 if ! id debian >/dev/null 2>&1; then
   useradd --create-home --shell /bin/bash --groups sudo debian
 fi
-for group in audio dialout plugdev; do
+for group in audio dialout plugdev video; do
   getent group "$group" >/dev/null || groupadd --system "$group"
   usermod --append --groups "$group" debian
 done
@@ -605,6 +605,15 @@ ExecStart=
 ExecStart=-/sbin/agetty -o '-p -- \\u' 115200,57600,38400,9600 - $TERM
 EOF
 
+# Images ship without host keys. Generate missing keys before Debian's sshd -t.
+install -d /etc/systemd/system/ssh.service.d
+cat > /etc/systemd/system/ssh.service.d/host-keys.conf <<'EOF'
+[Service]
+ExecStartPre=
+ExecStartPre=/usr/bin/ssh-keygen -A
+ExecStartPre=/usr/sbin/sshd -t
+EOF
+
 install -d -m 0755 /etc/apt/keyrings
 curl --fail --silent --show-error --location \
   --retry 5 --retry-all-errors --connect-timeout 30 \
@@ -635,7 +644,8 @@ EOF
 else
   apt-get install -y --no-install-recommends \
     firmware-misc-nonfree firmware-realtek libdrm-tegra0 libgl1-mesa-dri \
-    mesa-utils xserver-xorg-core xserver-xorg-video-nouveau xinit
+    mesa-utils
+  bash /tmp/install-tk1-desktop.sh mainline
   cat > /etc/docker/daemon.json <<'EOF'
 {
   "storage-driver": "overlay2",
@@ -651,7 +661,19 @@ fi
 
 test -f /lib/systemd/system/systemd-resolved.service
 systemctl enable systemd-networkd.service systemd-resolved.service
-systemctl enable ssh.service docker.service serial-getty@ttyS0.service
+systemctl enable ssh.service serial-getty@ttyS0.service
+if [[ $variant == nvidia ]]; then
+  # Stock L4T lacks the devices cgroup required by Docker CE.
+  systemctl disable docker.service docker.socket containerd.service
+  # L4T rejects the idle scheduler policy (systemd exit status 214).
+  install -d /etc/systemd/system/e2scrub_reap.service.d
+  cat > /etc/systemd/system/e2scrub_reap.service.d/scheduler.conf <<'EOF'
+[Service]
+CPUSchedulingPolicy=other
+EOF
+else
+  systemctl enable docker.service
+fi
 systemctl enable fstrim.timer tk1-grow-rootfs.service tk1-setup-swap.service
 systemctl enable tk1-boot-menu.service tk1-finalize-sd.timer
 systemctl set-default multi-user.target

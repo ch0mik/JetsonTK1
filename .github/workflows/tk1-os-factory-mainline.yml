@@ -54,7 +54,7 @@ jobs:
             bc bison build-essential flex libssl-dev libelf-dev \
             device-tree-compiler rsync e2fsprogs parted xz-utils curl
 
-      - name: Build Debian 12 armhf rootfs
+      - name: Build Debian 12 armhf rootfs with XFCE
         run: sudo bash ./scripts/build-rootfs.sh rootfs mainline
 
       - name: Download and verify kernel source
@@ -234,6 +234,8 @@ jobs:
           title="Jetson TK1 Mainline ${KERNEL_VERSION} + Debian 12"
           notes=$(cat <<EOF
           Mainline Linux ${KERNEL_VERSION}, Nouveau/Mesa, Docker CE and Debian 12 armhf.
+          Run startx from the local console to open XFCE.
+          On Live SD, set a password with passwd before enabling SSH manually.
           Includes SATA rootfs, SD/eMMC boot and PXE/TFTP deployment assets.
           For persistent Debian on SD without an SSD or swap, flash *-live-sd.img.xz.
           For offline installation from one SD card, flash *-installer-full-sd.img.xz.
