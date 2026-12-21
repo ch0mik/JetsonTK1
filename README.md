@@ -201,6 +201,11 @@ If the kernel needs a reboot to reload the partition table, restart once.
 Live setup leaves SATA and eMMC untouched. It enables no swapfile, swap
 partition or zram. With 2 GB RAM, avoid memory-heavy jobs.
 
+The Live SD console account is `debian` with password `debian`. The Live image
+does not force a password change during login. After reaching the shell, run
+`passwd` to set a private password before enabling SSH or exposing the board to
+an untrusted network.
+
 Check that `/` is on SD, the growth service succeeded and swap is empty.
 For SATA diagnostics use `lsblk`, `sudo fdisk -l`, `lsscsi`, `smartctl` or `hdparm`.
 

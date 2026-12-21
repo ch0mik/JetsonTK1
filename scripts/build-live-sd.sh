@@ -11,6 +11,10 @@ build_live_sd() {
   e2fsck -fp "$root_image" || [[ $? == 1 ]]
   tune2fs -U "$root_uuid" -L TK1LIVE "$root_image"
   mount -o loop "$root_image" "$root_mount"
+  # Avoid the forced-password-change PAM path on the Live SD first login.
+  # The user can set a new password from the shell with `passwd`.
+  chroot "$root_mount" chage -d 1 debian
+  [[ $(awk -F: '$1 == "debian" { print $3 }' "$root_mount/etc/shadow") == 1 ]]
   printf '%s\n' "$root_uuid" > "$root_mount/etc/tk1-live-uuid"
   cat > "$root_mount/etc/fstab" <<EOF
 UUID=$root_uuid / ext4 defaults,noatime 0 1
