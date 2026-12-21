@@ -1,5 +1,41 @@
+# Local builds and unpacked vendor/kernel sources
 .local-build/
 release/
+/rootfs/
+/debian-rootfs/
+/kernel-out/
+/linux-[0-9]*/
+/Linux_for_Tegra/
+/Tegra124_Linux_*.tbz2
+/sha256sums.asc
+
+# Images and release files, including custom output directories
+*.img
+*.img.xz
+*.ext2
+*.ext2.xz
+*.ext4
+*.ext4.xz
+*.tar.xz
+*.zip
+*.img.sha256
+*.img.xz.sha256
+*.img.xz.manifest.txt
+jetson-tk1-*-manifest.txt
+SHA256SUMS
+/zImage
+/initrd.img*
+/tegra124-*.dtb
+
+# Serial captures, diagnostics and local settings
+*.log
+*.log.stop
+/.env
+/.env.local
+/.vscode/
+/.idea/
+Thumbs.db
+.DS_Store
 
 # Local-only helper for building the minimal NVIDIA Live SD image.
 scripts/build-minimal-live-nvidia.sh
