@@ -34,7 +34,27 @@ EOF
   ln -sfn /dev/null "$units/swap.target"
   install -m 0755 "$(dirname "$0")/tk1-grow-live.sh" "$root_mount/usr/local/sbin/tk1-grow-rootfs"
   install -m 0755 "$(dirname "$0")/tk1-install-to-sata.sh" "$root_mount/usr/local/sbin/tk1-install-to-sata"
+  install -m 0755 "$(dirname "$0")/tk1-install-to-sata.sh" "$root_mount/usr/local/sbin/tk1-install-to-emmc"
+  install -Dm0755 "$(dirname "$0")/tk1-install.sh" "$root_mount/usr/local/bin/tk1-install"
+  local home="$root_mount/home/debian"
+  install -d "$home/Desktop" "$home/.config"
+  echo 'XDG_DESKTOP_DIR="$HOME/Desktop"' > "$home/.config/user-dirs.dirs"
+  cat > "$home/Desktop/tk1-install.desktop" <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=Install to SATA or eMMC
+Name[pl]=Instalacja na SATA lub eMMC
+Icon=drive-harddisk
+Exec=xfce4-terminal --hold --execute /usr/local/bin/tk1-install
+Terminal=false
+DESKTOP
+  chmod 0755 "$home/Desktop/tk1-install.desktop"
+  chown --reference="$home" "$home/Desktop" "$home/Desktop/tk1-install.desktop" \
+    "$home/.config" "$home/.config/user-dirs.dirs"
   bash -n "$root_mount/usr/local/sbin/tk1-install-to-sata"
+  bash -n "$root_mount/usr/local/bin/tk1-install"
+  test -x "$home/Desktop/tk1-install.desktop"
+  test -x "$root_mount/usr/bin/xfce4-terminal"
   sed -i 's|^Description=.*|Description=Expand the Jetson TK1 Live SD root filesystem|' \
     "$units/tk1-grow-rootfs.service"
   test ! -e "$root_mount/swapfile"
@@ -63,6 +83,7 @@ LABEL rescue
   FDT /boot/tegra124-jetson-tk1.dtb
   APPEND $live_args break=bottom
 EOF
+  append_stock_entry "$menu" "$live_args"
   cp "$menu" "$work/boot/extlinux/extlinux.conf"
   sed -i "s|^root_device=.*|root_device=UUID=$root_uuid|" "$work/boot/manifest.txt"
   live_boot="$work/live.ext2"

@@ -78,8 +78,9 @@ jobs:
           cd "linux-${KERNEL_VERSION}"
           make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- tegra_defconfig
           scripts/kconfig/merge_config.sh -m .config \
-            ../scripts/config/kernel-docker.fragment
+            ../scripts/config/kernel-docker.fragment ../scripts/config/hamradio.fragment
           make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- olddefconfig
+          bash ../scripts/check-kernel-fragment.sh .config ../scripts/config/hamradio.fragment
 
           for option in \
             CONFIG_CGROUPS CONFIG_NAMESPACES CONFIG_NET_NS CONFIG_SECCOMP \

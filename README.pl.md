@@ -25,6 +25,7 @@ plików z jednego wariantu i jednego wydania, aby moduły na SSD pasowały do ke
 | Sytuacja | Przygotowanie | Czego wymaga kolejny start |
 | --- | --- | --- |
 | Praca bez SSD | [Live SD](#live-sd) z `*-live-sd.img.xz` | Tylko karta SD. Bez swapu. |
+| Debian na wewnętrznej eMMC | [Instalacja z Live SD](#instalacja-z-pulpitu-live) na istniejącej partycji APP z ext4 | Karta Live SD do rozruchu. Bez swapu. |
 | Pusty SSD, bez USB i sieci | [Pełna karta instalacyjna](#instalacja-z-jednej-karty-sd) z `*-installer-full-sd.img.xz` | Ta sama karta SD i SSD. Domyślnie na karcie zostaje kopia instalacyjna. |
 | Instalacja z pendrive’a | [Karta instalacyjna USB](#instalacja-offline-z-usb) z `*-installer-sd.img.xz` i pendrive FAT32 z `*-rootfs.ext4.xz` | Ta sama karta SD i SSD. Odłącz pendrive. |
 | SSD już zawiera zgodny rootfs | [Zwykła karta SD](#przygotowanie-nośnika-boot) z `*-boot-sd.img.xz` | Karta SD i SSD. Brak menu instalacji USB. |
@@ -62,12 +63,34 @@ wolnego miejsca na karcie.
 ### Wyposażenie systemu
 
 Oba warianty zawierają Debian 12, XFCE, SSH, DHCP, konsolę szeregową i Docker CE.
-Mainline uruchamia Dockera ze sterownikiem `overlay2`. Fabryczny kernel NVIDIA
-nie obsługuje grupy kontrolnej `devices` wymaganej przez Docker CE. Dlatego
-Docker, jego gniazdo i containerd mają wyłączony autostart. Sam wybór sterownika
-`vfs` nie rozwiązuje tego problemu.
-Kernel mainline zawiera moduły AX.25 dla packet radio, w tym KISS, 6PACK i BPQ
-Ethernet. Zawiera też firmware i sterowniki popularnych kart Wi-Fi Realtek,
+Do przeglądania partycji uruchom GParted z menu XFCE. Procesy, obciążenie
+procesora i zużycie RAM sprawdzisz w menedżerze zadań XFCE lub w `htop`.
+
+Wi-Fi skonfigurujesz przez aplet NetworkManager na panelu XFCE lub przez
+`sudo nmtui` w terminalu. Polecenie `nmcli device status` pokazuje interfejsy,
+a `rfkill list` blokady radia. Ethernetem nadal zarządza systemd-networkd.
+Oba obrazy zawierają niewolne firmware Debiana dla kart Realtek, Atheros,
+Broadcom, Intel, Marvell Libertas i ZD1211. Każda karta wymaga też sterownika
+w kernelu.
+
+W obrębie wydania Live, instalatory, SATA i PXE używają tego samego głównego
+kernela. Wariant NVIDIA kompiluje `3.10.40-tk1-custom` ze [źródeł L4T R21.8](https://developer.nvidia.com/linux-tegra-r218)
+za pomocą GCC 4.9.4 na x86-64. W menu SD jest też **NVIDIA stock L4T - recovery**
+z własnymi modułami i initramfs. Na karcie Live uruchamia system z SD,
+a na zwykłej karcie BOOT i instalacyjnej wymaga systemu na SATA.
+
+Mainline uruchamia Dockera ze sterownikiem `overlay2`. Własny kernel NVIDIA
+ma kontroler `devices`, most sieciowy i veth. Docker na L4T jest eksperymentalny
+i ma wyłączony autostart. Sprawdź go przez `sudo systemctl start docker.service`
+i `sudo docker info`. Fabryczny kernel nie ma kontrolera `devices` wymaganego
+przez ten silnik.
+
+Oba główne kernele obsługują AX.25 z DAMA slave, NET/ROM, ROSE, MKISS, 6PACK,
+BPQ Ethernet, TUN/TAP, PPS przez port szeregowy, karty dźwiękowe USB i popularne
+przejściówki USB–UART. Sprawdź `sudo modprobe ax25`, `sudo modprobe mkiss`
+i `sudo modprobe pps-ldisc`. Dla odbiornika GPS z sygnałem PPS użyj
+`ldattach PPS` na osobnym porcie szeregowym i `ppstest` na utworzonym urządzeniu
+PPS. Pozostaw port konsoli TK1 wolny. Mainline zawiera też sterowniki kart Wi-Fi Realtek,
 pamięci masowej USB, kart dźwiękowych USB, adapterów szeregowych USB oraz
 tunerów RTL2832U używanych jako RTL-SDR.
 
@@ -240,6 +263,24 @@ Jeśli menu nie pojawia się na HDMI, użyj konsoli szeregowej (115200 8N1).
 W razie paniki przy `run-init` wybierz **Live SD - diagnostic shell before run-init**.
 Sprawdź `cat /proc/cmdline`, `cat /proc/mounts` i `ls -l /root/sbin/init`.
 Polecenie `exit` wznawia start.
+
+#### Instalacja z pulpitu Live
+
+Na obu obrazach Live otwórz **Instalacja na SATA lub eMMC** na pulpicie XFCE
+albo wpisz `tk1-install` jako `debian`. Enter anuluje wybór. Oba warianty
+wymagają wpisania potwierdzenia. Karta SD pozostaje potrzebna do rozruchu
+i powrotu do Live. Zrób kopię danych i zamknij aplikacje przed kopiowaniem.
+**Wybór SATA po potwierdzeniu kasuje cały SSD.**
+
+Dla eMMC zacznij od `sudo tk1-install-to-emmc --check`. Skrypt wymaga jednej
+wewnętrznej pamięci eMMC z odmontowaną pierwszą partycją GPT o nazwie `APP`,
+sprawnym ext4, unikalnym UUID i miejscem na dane Live oraz 1 GiB zapasu.
+Uruchom `sudo tk1-install-to-emmc` i wpisz wyświetloną frazę `INSTALL-EMMC`.
+Skrypt tworzy katalog `/tk1-debian` na APP. Jeśli katalog już istnieje,
+przerywa pracę. Zachowuje tablicę partycji, dotychczasowy system i bootloader.
+Nie tworzy swapu. Po sukcesie uruchom TK1 ponownie z włożoną SD. Domyślny
+wpis przez initramfs montuje nowy katalog jako `/`. W razie problemu wybierz
+Live SD w menu. Sprawdź `findmnt /` i `swapon --show`. Ten tryb jest eksperymentalny.
 
 #### Przeniesienie działającego Live SD na SATA
 
@@ -843,7 +884,7 @@ findmnt /
 systemctl status tk1-grow-rootfs.service
 journalctl -b -u tk1-setup-swap.service
 # Tylko Mainline
-docker run --rm hello-world
+sudo docker run --rm hello-world
 ```
 
 Dla NVIDIA sprawdź XFCE poleceniem `startx` w lokalnej konsoli HDMI.

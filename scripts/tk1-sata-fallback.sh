@@ -1,5 +1,5 @@
 #!/bin/busybox sh
-# Only the default entry created by tk1-install-to-sata supplies both UUIDs.
+# Both Live installer targets supply the installed and fallback UUIDs.
 [ "${1:-}" != prereqs ] || exit 0
 fallback=
 ssd=
@@ -24,6 +24,6 @@ case "$sd" in /dev/mmcblk[0-9]*p2) ;; *) exit 0 ;; esac
 disk=${sd##*/}
 [ "$(cat "/sys/block/${disk%p2}/device/type")" = SD ] || exit 0
 [ -b "$sd" ] || exit 0
-echo "TK1: SATA UUID $ssd absent. Booting Live SD from $sd."
+echo "TK1: installed UUID $ssd absent. Booting Live SD from $sd."
 # initramfs-tools reads param.conf after init-premount, before mounting /.
 printf 'ROOT=%s\n' "$sd" >> /conf/param.conf

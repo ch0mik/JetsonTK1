@@ -26,6 +26,8 @@ install -Dm0755 "$script_dir/tk1-usb-installer.sh" \
   "$rootfs/etc/initramfs-tools/scripts/init-premount/tk1-usb-installer"
 install -Dm0755 "$script_dir/tk1-sata-fallback.sh" \
   "$rootfs/etc/initramfs-tools/scripts/init-premount/tk1-sata-fallback"
+install -Dm0755 "$script_dir/tk1-emmc-root.sh" \
+  "$rootfs/etc/initramfs-tools/scripts/local-bottom/tk1-emmc-root"
 install -Dm0755 "$script_dir/tk1-finalize-sd.sh" "$rootfs/usr/local/sbin/tk1-finalize-sd"
 install -m 0755 "$script_dir/configure-rootfs.sh" "$rootfs/tmp/configure-rootfs.sh"
 if [[ $variant == mainline ]]; then

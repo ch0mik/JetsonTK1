@@ -8,13 +8,29 @@ case "${1:?expected nvidia or mainline}" in
     drivers=(xserver-xorg-video-fbdev xserver-xorg-input-evdev xserver-xorg-legacy)
     ;;
   mainline)
-    drivers=(xserver-xorg-video-nouveau xserver-xorg-input-libinput libpam-systemd)
+    drivers=(xserver-xorg-video-nouveau xserver-xorg-input-libinput)
     ;;
   *) exit 2 ;;
 esac
 apt-get install -y --no-install-recommends \
   "${drivers[@]}" xserver-xorg-core xinit xauth x11-xserver-utils dbus-x11 fonts-dejavu-core \
-  xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings thunar xfce4-terminal
+  xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings thunar xfce4-terminal \
+  gparted xfce4-taskmanager htop libpam-systemd pkexec policykit-1-gnome \
+  network-manager network-manager-gnome rfkill \
+  firmware-misc-nonfree firmware-realtek firmware-atheros firmware-brcm80211 \
+  firmware-iwlwifi firmware-libertas firmware-zd1211
+
+# Leave wired DHCP to networkd and virtual interfaces to their owners.
+install -d /etc/NetworkManager/conf.d
+cat > /etc/NetworkManager/conf.d/10-tk1-wifi.conf <<'NETWORK'
+[main]
+dns=systemd-resolved
+
+[keyfile]
+unmanaged-devices=*,except:type:wifi
+NETWORK
+systemctl enable NetworkManager.service
+systemctl disable NetworkManager-wait-online.service
 
 if [[ $1 == nvidia ]]; then
   # L4T 21.8 rejects Bookworm's Xorg video ABI 25.2. The BSP can also
@@ -58,7 +74,8 @@ exec dbus-run-session -- startxfce4
 SESSION
 chown debian:debian /home/debian/.xinitrc
 chmod 0755 /home/debian/.xinitrc
-for tool in Xorg startx startxfce4 dbus-run-session xfce4-session xfwm4; do
+for tool in Xorg startx startxfce4 dbus-run-session xfce4-session xfwm4 \
+  gparted pkexec xfce4-taskmanager htop nm-applet nm-connection-editor nmcli nmtui rfkill; do
   command -v "$tool" >/dev/null
 done
 if [[ $1 == nvidia ]]; then

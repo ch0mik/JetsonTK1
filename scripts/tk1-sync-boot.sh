@@ -45,6 +45,8 @@ if [[ -f /etc/tk1-live-uuid ]]; then
   fi
 elif [[ -f /etc/tk1-sata-uuid ]]; then
   expected_root="UUID=$(cat /etc/tk1-sata-uuid)"
+elif [[ -f /etc/tk1-emmc-uuid ]]; then
+  expected_root="UUID=$(cat /etc/tk1-emmc-uuid)"
 fi
 awk -v label="$entry" -v root="root=$expected_root" '
   /^LABEL / {active=($2==label)}
@@ -148,7 +150,7 @@ updated=$(awk -v slot="$slot" -v version="$version" -v label="$entry" -v backup=
     if (NF) previous=previous old "\n"
     else next
     if ($1=="MENU" && $2=="LABEL")
-      $0="  MENU LABEL Debian 12 " (label=="live" ? "Live SD " : ($4=="12" && $5=="SATA" ? "SATA " : "")) "(" version ")"
+      $0="  MENU LABEL Debian 12 " (label=="live" ? "Live SD " : ($5=="SATA" || $5=="eMMC" ? $5 " " : "")) "(" version ")"
   }
   # Live diagnostics must follow the Live kernel, even after SATA migration.
   entry==label || (label=="live" && entry=="rescue") {

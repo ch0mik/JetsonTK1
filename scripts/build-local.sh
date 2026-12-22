@@ -117,6 +117,8 @@ mainline_packages=(
 packages=("${common_packages[@]}")
 if [[ "$variant" == mainline ]]; then
   packages+=("${mainline_packages[@]}")
+else
+  packages+=(build-essential bc libmpc3 kmod)
 fi
 
 missing_packages=()
@@ -195,8 +197,10 @@ if [[ "$variant" == mainline ]]; then
   log "Configuring and building Linux $kernel_version"
   cd "linux-${kernel_version}"
   make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- tegra_defconfig
-  scripts/kconfig/merge_config.sh -m .config "$script_dir/config/kernel-docker.fragment"
+  scripts/kconfig/merge_config.sh -m .config "$script_dir/config/kernel-docker.fragment" \
+    "$script_dir/config/hamradio.fragment"
   make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- olddefconfig
+  bash "$script_dir/check-kernel-fragment.sh" .config "$script_dir/config/hamradio.fragment"
 
   for option in \
     CONFIG_CGROUPS CONFIG_NAMESPACES CONFIG_NET_NS CONFIG_SECCOMP \
@@ -259,11 +263,14 @@ else
   dtb=Linux_for_Tegra/kernel/dtb/tegra124-jetson_tk1-pm375-000-c00-00.dtb
   [[ -s "$zimage" && -s "$dtb" ]] || die "the L4T kernel or DTB is missing"
   mkdir -p kernel-out
-  cp "$zimage" kernel-out/zImage
+  cp "$zimage" kernel-out/zImage-stock
   cp "$dtb" kernel-out/tegra124-jetson-tk1.dtb
   kernel_dir=$(find rootfs/lib/modules -mindepth 1 -maxdepth 1 -type d -name '3.10*' -print -quit)
   [[ -n "$kernel_dir" ]] || die "the installed L4T kernel modules are missing"
-  kernel_release=${kernel_dir##*/}
+  stock_release=${kernel_dir##*/}
+  bash "$script_dir/build-l4t-kernel.sh" "$stock_release" "$jobs"
+  "${root[@]}" bash "$script_dir/install-l4t-kernel.sh" "$stock_release"
+  kernel_release=$(cat kernel-out/kernel-release)
 fi
 
 log "Finalizing rootfs and creating release images"

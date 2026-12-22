@@ -68,6 +68,25 @@ else
   kernel_args='console=ttyS0,115200n8 console=tty0 root=/dev/sda1 rootwait rw'
 fi
 
+append_stock_entry() {
+  [[ $variant == nvidia ]] || return 0
+  cat >> "$1" <<EOF
+
+LABEL stock
+  MENU LABEL NVIDIA stock L4T - recovery
+  LINUX /boot/stock/zImage
+  INITRD /boot/stock/initrd.img
+  FDT /boot/stock/tegra124-jetson-tk1.dtb
+  APPEND $2
+EOF
+}
+if [[ $variant == nvidia ]]; then
+  stock=$(cat "$rootfs/boot/tk1-stock-release")
+  test -d "$rootfs/lib/modules/$stock"
+  install -Dm0644 "$rootfs/boot/zImage-stock" "$work/boot/boot/stock/zImage"
+  install -m0644 "$rootfs/boot/initrd.img-$stock" "$work/boot/boot/stock/initrd.img"
+  install -m0644 "$dtb" "$work/boot/boot/stock/tegra124-jetson-tk1.dtb"
+fi
 cat > "$work/boot/boot/extlinux/extlinux.conf" <<EOF
 DEFAULT primary
 TIMEOUT 30
@@ -80,6 +99,7 @@ LABEL primary
   FDT /boot/tegra124-jetson-tk1.dtb
   APPEND ${kernel_args}
 EOF
+append_stock_entry "$work/boot/boot/extlinux/extlinux.conf" "$kernel_args"
 cp "$work/boot/boot/extlinux/extlinux.conf" "$work/boot/extlinux/extlinux.conf"
 
 install -m 0644 "$zimage" "$pxe_payload/zImage"
@@ -149,6 +169,8 @@ cp "$boot_image" "$installer_image"
 mount -o loop "$installer_image" "$boot_mount"
 menu="$boot_mount/boot/extlinux/extlinux.conf"
 sed -i -e 's/^TIMEOUT .*/TIMEOUT 100/' -e 's/^MENU TITLE .*/& - USB installer/' "$menu"
+# Keep installer and diagnostic choices in their usual positions.
+sed -i '/^LABEL stock$/,$d' "$menu"
 cat >> "$menu" <<EOF
 
 LABEL install-usb
@@ -165,6 +187,7 @@ LABEL rescue
   FDT /boot/tegra124-jetson-tk1.dtb
   APPEND ${kernel_args} break=premount
 EOF
+append_stock_entry "$menu" "$kernel_args"
 cp "$menu" "$boot_mount/extlinux/extlinux.conf"
 umount "$boot_mount"
 e2fsck -fn "$installer_image"

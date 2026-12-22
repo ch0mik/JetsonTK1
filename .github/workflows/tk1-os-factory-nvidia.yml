@@ -47,7 +47,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             binfmt-support qemu-user-static debootstrap \
-            bzip2 curl rsync e2fsprogs parted xz-utils
+            bzip2 curl rsync e2fsprogs parted xz-utils build-essential bc libmpc3 kmod
 
       - name: Build Debian 12 armhf rootfs
         run: sudo bash ./scripts/build-rootfs.sh rootfs nvidia
@@ -68,14 +68,20 @@ jobs:
           test -s "$zimage"
           test -s "$dtb"
           mkdir -p kernel-out
-          cp "$zimage" kernel-out/zImage
+          cp "$zimage" kernel-out/zImage-stock
           cp "$dtb" kernel-out/tegra124-jetson-tk1.dtb
 
           kernel_dir=$(find rootfs/lib/modules -mindepth 1 -maxdepth 1 \
             -type d -name '3.10*' -print -quit)
           test -n "$kernel_dir"
           kernel_release=${kernel_dir##*/}
-          echo "KERNEL_RELEASE=$kernel_release" >> "$GITHUB_ENV"
+          echo "STOCK_RELEASE=$kernel_release" >> "$GITHUB_ENV"
+
+      - name: Build L4T with packet radio and container support
+        run: |
+          bash scripts/build-l4t-kernel.sh "$STOCK_RELEASE"
+          sudo bash scripts/install-l4t-kernel.sh "$STOCK_RELEASE"
+          echo "KERNEL_RELEASE=$(cat kernel-out/kernel-release)" >> "$GITHUB_ENV"
 
       - name: Finalize rootfs and create images
         env:
@@ -187,7 +193,8 @@ jobs:
           NVIDIA kernel 3.10.40, proprietary Tegra drivers, CUDA 6.5,
           XFCE and Debian 12 armhf. NVIDIA OpenCL is not available on TK1.
           Run startx locally for HDMI via fbdev without GLX acceleration.
-          Docker CE is installed but disabled because L4T lacks the devices cgroup.
+          Custom L4T includes AX.25, NET/ROM, ROSE and container options.
+          Docker CE remains opt-in. The stock rescue kernel lacks the devices cgroup.
           On Live SD, set a password with passwd before enabling SSH manually.
           Includes SATA rootfs, SD/eMMC boot and PXE/TFTP deployment assets.
           For persistent Debian on SD without an SSD or swap, flash *-live-sd.img.xz.

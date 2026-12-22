@@ -26,7 +26,7 @@ apt-get install -y --no-install-recommends \
   locales tzdata kmod iproute2 iptables nftables net-tools ethtool pciutils usbutils \
   busybox-static e2fsprogs fdisk parted util-linux rsync xz-utils less vim-tiny \
   cloud-guest-utils hdparm lsscsi smartmontools \
-  alsa-utils ax25-apps ax25-tools batctl iw rtl-sdr wireless-regdb wpasupplicant
+  alsa-utils ax25-apps ax25-tools pps-tools batctl iw rtl-sdr wireless-regdb wpasupplicant
 
 rm -f /etc/resolv.conf
 install -m 0644 /tmp/resolv.conf.build /etc/resolv.conf
@@ -591,14 +591,6 @@ Name=en* eth*
 DHCP=yes
 IPv6AcceptRA=yes
 EOF
-cat > /etc/systemd/network/25-wireless.network <<'EOF'
-[Match]
-Name=wl*
-
-[Network]
-DHCP=yes
-IPv6AcceptRA=yes
-EOF
 cat > /etc/systemd/system/serial-getty@ttyS0.service.d/override.conf <<'EOF'
 [Service]
 ExecStart=
@@ -643,8 +635,7 @@ if [[ "$variant" == nvidia ]]; then
 EOF
 else
   apt-get install -y --no-install-recommends \
-    firmware-misc-nonfree firmware-realtek libdrm-tegra0 libgl1-mesa-dri \
-    mesa-utils
+    libdrm-tegra0 libgl1-mesa-dri mesa-utils
   bash /tmp/install-tk1-desktop.sh mainline
   cat > /etc/docker/daemon.json <<'EOF'
 {
@@ -663,7 +654,7 @@ test -f /lib/systemd/system/systemd-resolved.service
 systemctl enable systemd-networkd.service systemd-resolved.service
 systemctl enable ssh.service serial-getty@ttyS0.service
 if [[ $variant == nvidia ]]; then
-  # Stock L4T lacks the devices cgroup required by Docker CE.
+  # Keep Docker opt-in until tested on 3.10. Stock rescue lacks devices.
   systemctl disable docker.service docker.socket containerd.service
   # L4T rejects the idle scheduler policy (systemd exit status 214).
   install -d /etc/systemd/system/e2scrub_reap.service.d
