@@ -78,9 +78,11 @@ with its own modules and initramfs. This entry boots Live on a Live card
 and expects SATA on a standard boot or installer card.
 
 Mainline starts Docker with `overlay2`. Custom NVIDIA adds the devices
-cgroup, bridge and veth. Docker remains experimental and disabled on L4T.
-To test it, run `sudo systemctl start docker.service` and `sudo docker info`.
-The stock kernel lacks the devices cgroup and cannot start this engine.
+cgroup, bridge and veth. Its image selects legacy iptables because L4T 3.10
+does not support Debian's nft backend. Docker starts at boot with `vfs`.
+The stock recovery kernel lacks the devices cgroup and cannot start the engine.
+Check it with `systemctl status docker.service docker.socket` and `sudo docker info`.
+Pulling images still requires a network link, DHCP route and working DNS.
 
 Both primary kernels include AX.25 with DAMA slave, NET/ROM, ROSE, MKISS,
 6PACK, BPQ Ethernet, TUN/TAP, serial PPS, USB audio and common USB serial

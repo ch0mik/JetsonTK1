@@ -80,10 +80,12 @@ z własnymi modułami i initramfs. Na karcie Live uruchamia system z SD,
 a na zwykłej karcie BOOT i instalacyjnej wymaga systemu na SATA.
 
 Mainline uruchamia Dockera ze sterownikiem `overlay2`. Własny kernel NVIDIA
-ma kontroler `devices`, most sieciowy i veth. Docker na L4T jest eksperymentalny
-i ma wyłączony autostart. Sprawdź go przez `sudo systemctl start docker.service`
-i `sudo docker info`. Fabryczny kernel nie ma kontrolera `devices` wymaganego
-przez ten silnik.
+ma kontroler `devices`, most sieciowy i veth. Obraz NVIDIA wybiera legacy
+iptables, bo L4T 3.10 nie obsługuje domyślnego backendu nft z Debiana.
+Docker startuje automatycznie ze sterownikiem `vfs`. Kernel fabryczny
+nie ma kontrolera `devices` wymaganego przez silnik. Stan sprawdzisz przez
+`systemctl status docker.service docker.socket` i `sudo docker info`.
+Pobieranie obrazów wymaga połączenia sieciowego, trasy DHCP i działającego DNS.
 
 Oba główne kernele obsługują AX.25 z DAMA slave, NET/ROM, ROSE, MKISS, 6PACK,
 BPQ Ethernet, TUN/TAP, PPS przez port szeregowy, karty dźwiękowe USB i popularne

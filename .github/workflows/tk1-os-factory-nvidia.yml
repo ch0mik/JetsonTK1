@@ -194,7 +194,7 @@ jobs:
           XFCE and Debian 12 armhf. NVIDIA OpenCL is not available on TK1.
           Run startx locally for HDMI via fbdev without GLX acceleration.
           Custom L4T includes AX.25, NET/ROM, ROSE and container options.
-          Docker CE remains opt-in. The stock rescue kernel lacks the devices cgroup.
+          Docker CE uses legacy iptables with the custom kernel. The stock recovery kernel lacks the devices cgroup.
           On Live SD, set a password with passwd before enabling SSH manually.
           Includes SATA rootfs, SD/eMMC boot and PXE/TFTP deployment assets.
           For persistent Debian on SD without an SSD or swap, flash *-live-sd.img.xz.

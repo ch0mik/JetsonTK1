@@ -654,8 +654,11 @@ test -f /lib/systemd/system/systemd-resolved.service
 systemctl enable systemd-networkd.service systemd-resolved.service
 systemctl enable ssh.service serial-getty@ttyS0.service
 if [[ $variant == nvidia ]]; then
-  # Keep Docker opt-in until tested on 3.10. Stock rescue lacks devices.
-  systemctl disable docker.service docker.socket containerd.service
+  # L4T 3.10 supports legacy xtables but not the nft backend selected by
+  # Debian's default alternatives. The custom kernel has the needed cgroups.
+  update-alternatives --set iptables /usr/sbin/iptables-legacy
+  update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy
+  systemctl enable docker.service docker.socket containerd.service
   # L4T rejects the idle scheduler policy (systemd exit status 214).
   install -d /etc/systemd/system/e2scrub_reap.service.d
   cat > /etc/systemd/system/e2scrub_reap.service.d/scheduler.conf <<'EOF'
